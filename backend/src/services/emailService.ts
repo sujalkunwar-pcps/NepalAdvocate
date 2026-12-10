@@ -9,17 +9,20 @@ interface EmailOptions {
 }
 
 class EmailService {
-  private transporter: Transporter;
+  private transporter: Transporter | null = null;
 
-  constructor() {
-    this.transporter = nodemailer.createTransport({
-      host: config.email.host,
-      port: config.email.port,
-      secure: config.email.secure,
-      auth: config.email.user && config.email.pass
-        ? { user: config.email.user, pass: config.email.pass }
-        : undefined,
-    });
+  private getTransporter(): Transporter {
+    if (!this.transporter) {
+      this.transporter = nodemailer.createTransport({
+        host: config.email.host,
+        port: config.email.port,
+        secure: config.email.secure,
+        auth: config.email.user && config.email.pass
+          ? { user: config.email.user, pass: config.email.pass }
+          : undefined,
+      });
+    }
+    return this.transporter;
   }
 
   /**
@@ -48,7 +51,7 @@ class EmailService {
     };
 
     try {
-      await this.transporter.sendMail(mailOptions);
+      await this.getTransporter().sendMail(mailOptions);
       console.log(`[Email] Sent to ${options.to}: ${options.subject}`);
     } catch (err: any) {
       console.error(`[Email] Failed to send to ${options.to}:`, err.message);

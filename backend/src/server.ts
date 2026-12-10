@@ -1,6 +1,7 @@
 // NepalAdvocate Backend API Server
 import express from 'express';
 import cors from 'cors';
+import fs from 'fs';
 import path from 'path';
 import { config } from './config';
 import authRoutes from './routes/authRoutes';
@@ -26,11 +27,17 @@ const uploadsRoot = process.env.VERCEL
   : path.resolve(__dirname, '../uploads');
 app.use('/uploads', express.static(uploadsRoot));
 app.use('/uploads/verification', express.static(path.join(uploadsRoot, 'verification')));
-app.use(express.static(path.resolve(__dirname, '../public')));
+const publicDir =
+  [path.resolve(__dirname, '../public'), path.resolve(process.cwd(), 'public')].find((p) =>
+    fs.existsSync(p)
+  ) || path.resolve(__dirname, '../public');
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir));
+}
 
 // OAuth Redirection Routes - Complete HTML document delivery
 app.get(['/oauth-callback', '/oauth-redirect', '/redirect.html'], (req, res) => {
-  res.sendFile(path.resolve(__dirname, '../public/oauth-redirect.html'));
+  res.sendFile(path.join(publicDir, 'oauth-redirect.html'));
 });
 
 // Request Logging

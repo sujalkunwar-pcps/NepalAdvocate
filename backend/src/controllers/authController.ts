@@ -1107,7 +1107,7 @@ setInterval(() => {
       pendingGoogleSessions.delete(key);
     }
   }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 
 export const initiateGoogleOAuth = async (req: Request, res: Response) => {
   try {

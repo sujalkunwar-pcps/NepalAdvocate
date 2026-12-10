@@ -188,7 +188,12 @@ interface DatabaseSchema {
 }
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
-const SEED_DB_FILE = path.resolve(__dirname, '../../data/database.json');
+const SEED_DB_FILE =
+  [
+    path.resolve(__dirname, '../../data/database.json'),
+    path.resolve(__dirname, '../data/database.json'),
+    path.resolve(process.cwd(), 'data/database.json'),
+  ].find((p) => fs.existsSync(p)) || path.resolve(__dirname, '../../data/database.json');
 const DB_DIR = IS_VERCEL ? '/tmp/nepaladvocate-data' : path.resolve(__dirname, '../../data');
 const DB_FILE = path.join(DB_DIR, 'database.json');
 
