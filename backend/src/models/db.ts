@@ -2,6 +2,23 @@ import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 
+export interface PendingRegistrationData {
+  password: string;
+  firstName: string;
+  lastName: string;
+  role: 'CLIENT' | 'LAWYER';
+  phone?: string;
+  profilePicture?: string;
+  lawyerData?: {
+    barLicenseNumber: string;
+    specialization?: string;
+    experience?: number;
+    hourlyRate?: number;
+    officeLocation?: string;
+    bio?: string;
+  };
+}
+
 export interface UserRecord {
   id: string;
   email: string;
@@ -13,7 +30,9 @@ export interface UserRecord {
   profilePicture?: string;
   googleId?: string;
   isActive: boolean;
+  isEmailVerified: boolean;
   createdAt: string;
+  pendingRegistration?: PendingRegistrationData;
 }
 
 export interface LawyerRecord {
@@ -38,16 +57,28 @@ export interface AppointmentRecord {
   id: string;
   clientId: string;
   clientName: string;
+  clientEmail?: string;
   lawyerId: string;
   lawyerName: string;
+  lawyerEmail?: string;
   specialization: string;
   date: string;
   timeSlot: string;
-  status: 'UPCOMING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+  uptoDate?: string;
+  uptoDays?: number;
+  targetDeadline?: string;
+  status: 'PENDING' | 'UPCOMING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'REJECTED';
   fee: number;
   notes?: string;
   paymentMethod: 'KHALTI' | 'ESEWA' | 'CASH';
   paymentStatus: 'PAID' | 'PENDING';
+  transactionUuid?: string;
+  zoomMeetingUrl?: string;
+  zoomMeetingId?: string;
+  zoomPasscode?: string;
+  scheduledDateTime?: string;
+  completedAt?: string;
+  completionNotes?: string;
   createdAt: string;
 }
 
@@ -62,6 +93,12 @@ export interface DocumentRecord {
   updatedAt: string;
   contentSnippet?: string;
   downloadUrl?: string;
+  folderType?: 'MY_VAULT' | 'SHARED' | 'TEMPLATES';
+  sharedWith?: string[];
+  isTemplate?: boolean;
+  mimeType?: string;
+  fileName?: string;
+  textContent?: string;
 }
 
 export interface AiQueryRecord {
@@ -75,101 +112,98 @@ export interface AiQueryRecord {
   timestamp: string;
 }
 
+export interface ConversationRecord {
+  id: string;
+  clientId: string;
+  lawyerId: string;
+  clientName: string;
+  lawyerName: string;
+  appointmentId?: string;
+  lastMessage?: string;
+  lastMessageAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MessageRecord {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'CLIENT' | 'LAWYER' | 'ADMIN';
+  message: string;
+  messageType: 'text' | 'image' | 'file';
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  userId: string;
+  title: string;
+  body: string;
+  type: 'appointment' | 'message' | 'verification' | 'system';
+  read: boolean;
+  data?: Record<string, any>;
+  createdAt: string;
+}
+
+export interface VerificationRequestRecord {
+  id: string;
+  lawyerId: string;
+  lawyerName?: string;
+  lawyerEmail?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectionReason?: string;
+  notes?: string;
+  documents: VerificationDocument[];
+}
+
+export interface VerificationDocument {
+  id: string;
+  type: 'bar-license' | 'law-degree' | 'graduation-certificate' | 'other';
+  title: string;
+  filename: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  url: string;
+  storagePath: string;
+  uploadedAt: string;
+}
+
 interface DatabaseSchema {
   users: UserRecord[];
   lawyers: LawyerRecord[];
   appointments: AppointmentRecord[];
   documents: DocumentRecord[];
   aiQueries: AiQueryRecord[];
+  conversations: ConversationRecord[];
+  messages: MessageRecord[];
+  notifications: NotificationRecord[];
+  verificationRequests: VerificationRequestRecord[];
 }
 
-const DB_DIR = path.resolve(__dirname, '../../data');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const SEED_DB_FILE = path.resolve(__dirname, '../../data/database.json');
+const DB_DIR = IS_VERCEL ? '/tmp/nepaladvocate-data' : path.resolve(__dirname, '../../data');
 const DB_FILE = path.join(DB_DIR, 'database.json');
 
 const defaultHashedPassword = bcrypt.hashSync('password123', 10);
 
 const SEED_DATA: DatabaseSchema = {
   users: [],
-  lawyers: [
-    {
-      id: 'law_01',
-      name: 'Adv. Bikram Thapa',
-      specialization: 'Corporate & Tax Law',
-      barNumber: 'NBA-5421',
-      rating: 4.9,
-      experience: 12,
-      hourlyRate: 2500,
-      officeLocation: 'Anamnagar, Kathmandu',
-      isVerified: true,
-      image: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&q=80&w=400',
-      bio: 'Senior Corporate Advocate specializing in FDI, company mergers, commercial leases, and Nepal Inland Revenue compliance.',
-      phone: '+977 9851098765',
-      email: 'bikram.thapa@nepaladvocate.com',
-    },
-    {
-      id: 'law_02',
-      name: 'Adv. Sunita Shrestha',
-      specialization: 'Property & Civil Law',
-      barNumber: 'NBA-6189',
-      rating: 4.8,
-      experience: 9,
-      hourlyRate: 3000,
-      officeLocation: 'New Baneshwor, Kathmandu',
-      isVerified: true,
-      image: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=400',
-      bio: 'Expert in land revenue disputes (Malpot), Lalpurja verification, boundary titling, and civil property inheritance litigation.',
-      phone: '+977 9841887766',
-      email: 'sunita.shrestha@nepaladvocate.com',
-    },
-    {
-      id: 'law_03',
-      name: 'Adv. Rajesh Adhikari',
-      specialization: 'Criminal & Family Law',
-      barNumber: 'NBA-3920',
-      rating: 4.95,
-      experience: 15,
-      hourlyRate: 3500,
-      officeLocation: 'Kumaripati, Lalitpur',
-      isVerified: true,
-      image: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&q=80&w=400',
-      bio: 'Practicing Supreme Court & District Court attorney specializing in criminal defense, domestic relations, and bail applications.',
-      phone: '+977 9851239988',
-      email: 'rajesh.adhikari@nepaladvocate.com',
-    },
-    {
-      id: 'law_04',
-      name: 'Adv. Priyanka Karki',
-      specialization: 'Immigration & Labor Law',
-      barNumber: 'NBA-7452',
-      rating: 4.75,
-      experience: 7,
-      hourlyRate: 2200,
-      officeLocation: 'Putalisadak, Kathmandu',
-      isVerified: true,
-      image: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&q=80&w=400',
-      bio: 'Specialist in foreign employment rights, non-resident Nepali business visas, and workplace arbitration under Labor Act 2074.',
-      phone: '+977 9849112233',
-      email: 'priyanka.karki@nepaladvocate.com',
-    },
-    {
-      id: 'law_05',
-      name: 'Adv. Dipesh Regmi',
-      specialization: 'Constitutional & Administrative Law',
-      barNumber: 'NBA-2891',
-      rating: 4.9,
-      experience: 18,
-      hourlyRate: 4000,
-      officeLocation: 'Maitighar, Kathmandu',
-      isVerified: true,
-      image: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=400',
-      bio: 'Senior constitutional counsel for writ petitions, fundamental rights enforcement, and public interest litigation (PIL).',
-      phone: '+977 9851044556',
-      email: 'dipesh.regmi@nepaladvocate.com',
-    },
-  ],
+  lawyers: [],
   appointments: [],
   documents: [],
   aiQueries: [],
+  conversations: [],
+  messages: [],
+  notifications: [],
+  verificationRequests: [],
 };
 
 class Database {
@@ -181,8 +215,15 @@ class Database {
   }
 
   private ensureDirectory() {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
+    try {
+      if (!fs.existsSync(DB_DIR)) {
+        fs.mkdirSync(DB_DIR, { recursive: true });
+      }
+      if (IS_VERCEL && !fs.existsSync(DB_FILE) && fs.existsSync(SEED_DB_FILE)) {
+        fs.copyFileSync(SEED_DB_FILE, DB_FILE);
+      }
+    } catch (e) {
+      console.error('Error initializing database directory:', e);
     }
   }
 
@@ -210,28 +251,34 @@ class Database {
 
   // Users
   get users(): UserRecord[] {
+    this.data = this.loadDatabase();
     return this.data.users;
   }
 
   findUserByEmail(email: string): UserRecord | undefined {
+    this.data = this.loadDatabase();
     return this.data.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
   }
 
   findUserById(id: string): UserRecord | undefined {
+    this.data = this.loadDatabase();
     return this.data.users.find((u) => u.id === id);
   }
 
   findUserByGoogleId(googleId: string): UserRecord | undefined {
+    this.data = this.loadDatabase();
     return this.data.users.find((u) => u.googleId === googleId);
   }
 
   createUser(user: UserRecord): UserRecord {
+    this.data = this.loadDatabase();
     this.data.users.push(user);
     this.persist();
     return user;
   }
 
   updateUser(id: string, updates: Partial<UserRecord>): UserRecord | undefined {
+    this.data = this.loadDatabase();
     const idx = this.data.users.findIndex((u) => u.id === id);
     if (idx === -1) return undefined;
     this.data.users[idx] = { ...this.data.users[idx], ...updates };
@@ -241,18 +288,93 @@ class Database {
 
   // Lawyers
   get lawyers(): LawyerRecord[] {
-    return this.data.lawyers;
+    this.data = this.loadDatabase();
+    return this.deduplicateLawyersList(this.data.lawyers);
+  }
+
+  private deduplicateLawyersList(list: LawyerRecord[]): LawyerRecord[] {
+    const seen = new Map<string, LawyerRecord>();
+    for (const lawyer of list) {
+      if (!lawyer) continue;
+      const key =
+        (lawyer.userId && `uid:${lawyer.userId}`) ||
+        (lawyer.email && `email:${lawyer.email.trim().toLowerCase()}`) ||
+        `id:${lawyer.id}`;
+      const existing = seen.get(key);
+      if (!existing) {
+        seen.set(key, lawyer);
+      } else {
+        seen.set(key, {
+          ...existing,
+          ...lawyer,
+          isVerified: existing.isVerified || lawyer.isVerified,
+          image:
+            lawyer.image && !lawyer.image.includes('ui-avatars.com')
+              ? lawyer.image
+              : existing.image || lawyer.image,
+        });
+      }
+    }
+    return Array.from(seen.values());
   }
 
   findLawyerById(id: string): LawyerRecord | undefined {
+    this.data = this.loadDatabase();
     return this.data.lawyers.find((l) => l.id === id);
   }
 
+  findLawyerByEmail(email: string): LawyerRecord | undefined {
+    this.data = this.loadDatabase();
+    const clean = email.trim().toLowerCase();
+    return this.data.lawyers.find((l) => l.email?.trim().toLowerCase() === clean);
+  }
+
+  updateLawyer(id: string, updates: Partial<LawyerRecord>): LawyerRecord | undefined {
+    this.data = this.loadDatabase();
+    const idx = this.data.lawyers.findIndex((l) => l.id === id);
+    if (idx === -1) return undefined;
+    this.data.lawyers[idx] = { ...this.data.lawyers[idx], ...updates };
+    this.persist();
+    return this.data.lawyers[idx];
+  }
+
   findLawyerByUserId(userId: string): LawyerRecord | undefined {
-    return this.data.lawyers.find((l) => l.userId === userId || l.id === userId);
+    this.data = this.loadDatabase();
+    return this.data.lawyers.find((l) => l.userId === userId || l.id === userId || l.id === `law_${userId}`);
+  }
+
+  removeLawyerByUserId(userId: string): void {
+    this.data = this.loadDatabase();
+    const before = this.data.lawyers.length;
+    this.data.lawyers = this.data.lawyers.filter(
+      (l) => l.userId !== userId && l.id !== userId && l.id !== `law_${userId}`
+    );
+    if (this.data.lawyers.length !== before) {
+      this.persist();
+    }
   }
 
   createLawyer(lawyer: LawyerRecord): LawyerRecord {
+    this.data = this.loadDatabase();
+    const cleanEmail = lawyer.email?.trim().toLowerCase();
+    const existingIdx = this.data.lawyers.findIndex(
+      (l) =>
+        l.id === lawyer.id ||
+        (lawyer.userId && (l.userId === lawyer.userId || l.id === `law_${lawyer.userId}`)) ||
+        (cleanEmail && l.email?.trim().toLowerCase() === cleanEmail)
+    );
+    if (existingIdx !== -1) {
+      const existing = this.data.lawyers[existingIdx];
+      const merged: LawyerRecord = {
+        ...existing,
+        ...lawyer,
+        id: existing.id || lawyer.id,
+        isVerified: existing.isVerified || lawyer.isVerified,
+      };
+      this.data.lawyers[existingIdx] = merged;
+      this.persist();
+      return merged;
+    }
     this.data.lawyers.push(lawyer);
     this.persist();
     return lawyer;
@@ -260,15 +382,17 @@ class Database {
 
   // Appointments
   get appointments(): AppointmentRecord[] {
+    this.data = this.loadDatabase();
     return this.data.appointments;
   }
 
   findAppointmentsByUserId(userId: string): AppointmentRecord[] {
+    this.data = this.loadDatabase();
+    const user = this.findUserById(userId);
     const lawyer = this.findLawyerByUserId(userId);
     const lawyerId = lawyer?.id;
-    return this.data.appointments.filter(
-      (a) => a.clientId === userId || a.lawyerId === userId || (lawyerId && a.lawyerId === lawyerId)
-    );
+
+    return this.data.appointments.filter((a) => a.clientId === userId || a.lawyerId === userId || (lawyerId && a.lawyerId === lawyerId));
   }
 
   createAppointment(apt: AppointmentRecord): AppointmentRecord {
@@ -278,10 +402,12 @@ class Database {
   }
 
   findAppointmentById(id: string): AppointmentRecord | undefined {
+    this.data = this.loadDatabase();
     return this.data.appointments.find((a) => a.id === id);
   }
 
   updateAppointment(id: string, updates: Partial<AppointmentRecord>): AppointmentRecord | undefined {
+    this.data = this.loadDatabase();
     const idx = this.data.appointments.findIndex((a) => a.id === id);
     if (idx === -1) return undefined;
     this.data.appointments[idx] = { ...this.data.appointments[idx], ...updates };
@@ -299,13 +425,160 @@ class Database {
     return false;
   }
 
+  // Verification Requests
+  get verificationRequests(): VerificationRequestRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.verificationRequests;
+  }
+
+  findVerificationRequestById(id: string): VerificationRequestRecord | undefined {
+    this.data = this.loadDatabase();
+    return this.data.verificationRequests.find((v) => v.id === id);
+  }
+
+  findVerificationRequestsByLawyerId(lawyerId: string): VerificationRequestRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.verificationRequests.filter((v) => v.lawyerId === lawyerId);
+  }
+
+  createVerificationRequest(req: VerificationRequestRecord): VerificationRequestRecord {
+    this.data = this.loadDatabase();
+    this.data.verificationRequests.push(req);
+    this.persist();
+    return req;
+  }
+
+  updateVerificationRequest(id: string, updates: Partial<VerificationRequestRecord>): VerificationRequestRecord | undefined {
+    this.data = this.loadDatabase();
+    const idx = this.data.verificationRequests.findIndex((v) => v.id === id);
+    if (idx === -1) return undefined;
+    this.data.verificationRequests[idx] = { ...this.data.verificationRequests[idx], ...updates };
+    this.persist();
+    return this.data.verificationRequests[idx];
+  }
+
+  // Conversations
+  get conversations(): ConversationRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.conversations;
+  }
+
+  findConversationById(id: string): ConversationRecord | undefined {
+    this.data = this.loadDatabase();
+    return this.data.conversations.find((c) => c.id === id);
+  }
+
+  findConversationsByUserId(userId: string): ConversationRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.conversations.filter((c) => c.clientId === userId || c.lawyerId === userId);
+  }
+
+  createConversation(conv: ConversationRecord): ConversationRecord {
+    this.data = this.loadDatabase();
+    this.data.conversations.unshift(conv);
+    this.persist();
+    return conv;
+  }
+
+  updateConversation(id: string, updates: Partial<ConversationRecord>): ConversationRecord | undefined {
+    this.data = this.loadDatabase();
+    const idx = this.data.conversations.findIndex((c) => c.id === id);
+    if (idx === -1) return undefined;
+    this.data.conversations[idx] = { ...this.data.conversations[idx], ...updates };
+    this.persist();
+    return this.data.conversations[idx];
+  }
+
+  // Messages
+  get messages(): MessageRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.messages;
+  }
+
+  findMessagesByConversationId(conversationId: string): MessageRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.messages
+      .filter((m) => m.conversationId === conversationId)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  }
+
+  addMessage(msg: MessageRecord): MessageRecord {
+    this.data = this.loadDatabase();
+    this.data.messages.unshift(msg);
+    this.persist();
+    // Update conversation last message
+    const convIdx = this.data.conversations.findIndex((c) => c.id === msg.conversationId);
+    if (convIdx !== -1) {
+      this.data.conversations[convIdx].lastMessage = msg.message;
+      this.data.conversations[convIdx].lastMessageAt = msg.createdAt;
+      this.persist();
+    }
+    return msg;
+  }
+
+  markMessagesRead(conversationId: string, readerId: string): void {
+    this.data = this.loadDatabase();
+    this.data.messages
+      .filter((m) => m.conversationId === conversationId && m.senderId !== readerId && !m.read)
+      .forEach((m) => {
+        m.read = true;
+      });
+    this.persist();
+  }
+
+  // Notifications
+  get notifications(): NotificationRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.notifications;
+  }
+
+  findNotificationsByUserId(userId: string): NotificationRecord[] {
+    this.data = this.loadDatabase();
+    return this.data.notifications
+      .filter((n) => n.userId === userId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  createNotification(notif: NotificationRecord): NotificationRecord {
+    this.data = this.loadDatabase();
+    this.data.notifications.unshift(notif);
+    this.persist();
+    return notif;
+  }
+
+  markNotificationRead(id: string): NotificationRecord | undefined {
+    this.data = this.loadDatabase();
+    const idx = this.data.notifications.findIndex((n) => n.id === id);
+    if (idx === -1) return undefined;
+    this.data.notifications[idx].read = true;
+    this.persist();
+    return this.data.notifications[idx];
+  }
+
+  markAllNotificationsRead(userId: string): void {
+    this.data = this.loadDatabase();
+    this.data.notifications
+      .filter((n) => n.userId === userId && !n.read)
+      .forEach((n) => {
+        n.read = true;
+      });
+    this.persist();
+  }
+
   // Documents
   get documents(): DocumentRecord[] {
+    this.data = this.loadDatabase();
     return this.data.documents;
   }
 
   findDocumentsByUserId(userId: string): DocumentRecord[] {
-    return this.data.documents.filter((d) => d.userId === userId);
+    this.data = this.loadDatabase();
+    const user = this.findUserById(userId);
+    return this.data.documents.filter(
+      (d) =>
+        d.userId === userId ||
+        (user?.email && (d as any).userEmail === user.email)
+    );
   }
 
   createDocument(doc: DocumentRecord): DocumentRecord {

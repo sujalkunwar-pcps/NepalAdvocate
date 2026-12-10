@@ -7,6 +7,7 @@ const {
   getMe,
   updateProfile,
   getUserById,
+  changePassword,
 } = require('../controllers/authController');
 const { authenticateJWT } = require('../middlewares/auth');
 
@@ -44,6 +45,7 @@ router.post('/login', loginValidation, login);
 router.get('/me', authenticateJWT, getMe);
 router.get('/user/:id', authenticateJWT, getUserById);
 router.patch('/profile', authenticateJWT, updateProfile);
+router.patch('/change-password', authenticateJWT, changePassword);
 
 module.exports = router;
 

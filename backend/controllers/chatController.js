@@ -219,21 +219,23 @@ exports.handleSocketMessage = async (io, socket, data) => {
     
     io.to(`conversation:${conversationId}`).emit('newMessage', messageData);
 
-    // Create notification for other participant
-    await createNotification(
-      otherParticipant,
-      'MESSAGE',
-      'New Message',
-      `You have a new message from ${message.sender.firstName}`,
-      conversationId,
-      'message'
-    );
+    // Create notification for other participant (only if another participant exists and is not self)
+    if (otherParticipant && otherParticipant.toString() !== userId.toString()) {
+      await createNotification(
+        otherParticipant,
+        'MESSAGE',
+        'New Message',
+        `You have a new message from ${message.sender.firstName}`,
+        conversationId,
+        'message'
+      );
 
-    // Emit notification event
-    io.to(`user:${otherParticipant}`).emit('notification', {
-      type: 'MESSAGE',
-      message: `New message from ${message.sender.firstName}`,
-    });
+      // Emit notification event
+      io.to(`user:${otherParticipant}`).emit('notification', {
+        type: 'MESSAGE',
+        message: `New message from ${message.sender.firstName}`,
+      });
+    }
   } catch (error) {
     console.error('Socket message error:', error);
     socket.emit('error', { message: 'Failed to send message' });

@@ -15,8 +15,9 @@ export const getDashboardData = async (req: AuthenticatedRequest, res: Response)
     const userAppointments = db.findAppointmentsByUserId(user.id);
     const userDocs = db.findDocumentsByUserId(user.id);
 
-    const pendingAppointments = userAppointments.filter((a) => a.status === 'UPCOMING');
+    const pendingAppointments = userAppointments.filter((a) => a.status === 'PENDING' || a.status === 'UPCOMING');
     const confirmedCount = userAppointments.filter((a) => a.status === 'CONFIRMED').length;
+    const completedCount = userAppointments.filter((a) => a.status === 'COMPLETED').length;
     const appointmentsToShow = isLawyer ? pendingAppointments : userAppointments;
     const docsToShow = userDocs;
     const upcomingCount = pendingAppointments.length;
@@ -26,16 +27,18 @@ export const getDashboardData = async (req: AuthenticatedRequest, res: Response)
           totalAppointments: userAppointments.length,
           activeCases: upcomingCount + confirmedCount,
           savedDocuments: docsToShow.length,
-          consultationHours: userAppointments.length,
+          consultationHours: confirmedCount + completedCount,
           pendingRequests: upcomingCount,
-          totalEarnings: userAppointments.reduce((acc, curr) => acc + (curr.fee || 0), 0),
+          totalEarnings: userAppointments
+            .filter((a) => a.paymentStatus === 'PAID')
+            .reduce((acc, curr) => acc + (curr.fee || 0), 0),
           rating: lawyerProfile?.rating || 5.0,
         }
       : {
           totalAppointments: userAppointments.length,
           activeCases: upcomingCount + confirmedCount,
           savedDocuments: docsToShow.length,
-          consultationHours: userAppointments.length,
+          consultationHours: confirmedCount + completedCount,
           rating: 5.0,
         };
 

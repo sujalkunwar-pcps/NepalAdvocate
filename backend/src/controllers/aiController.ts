@@ -1,30 +1,40 @@
 import { Response } from 'express';
-import { NepaliLegalRagService } from '../services/nepaliLegalRagService';
+import { SujalAiService } from '../services/sujalAiService';
+import { config } from '../config';
 import { db } from '../models/db';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 
 export const askLegalAi = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { question, language } = req.body;
+    const rawQuestion = req.body.question || req.body.query;
+    const { language, conversationId } = req.body;
 
-    if (!question || typeof question !== 'string' || !question.trim()) {
+    if (!rawQuestion || typeof rawQuestion !== 'string' || !rawQuestion.trim()) {
       return res.status(400).json({
         success: false,
         message: 'A valid question is required for legal analysis.',
       });
     }
 
-    const ragResult = NepaliLegalRagService.processQuery(question.trim(), language || 'en');
+    const question = rawQuestion.trim();
+    const effectiveConvId =
+      typeof conversationId === 'string' && conversationId.trim()
+        ? conversationId.trim()
+        : req.user?.id
+        ? `user_${req.user.id}`
+        : undefined;
+
+    const aiResult = await SujalAiService.query(question, language || 'auto', effectiveConvId);
 
     // Persist query log for audits
     const logEntry = {
       id: `ai_${Date.now()}`,
       userId: req.user?.id,
-      question: question.trim(),
-      response: ragResult.response,
-      citations: ragResult.citations,
-      confidenceScore: ragResult.confidenceScore,
-      category: ragResult.matchedEntry.actName,
+      question,
+      response: aiResult.answer,
+      citations: aiResult.citations,
+      confidenceScore: aiResult.confidenceScore,
+      category: aiResult.category,
       timestamp: new Date().toISOString(),
     };
     db.logAiQuery(logEntry);
@@ -33,17 +43,91 @@ export const askLegalAi = async (req: AuthenticatedRequest, res: Response) => {
       success: true,
       data: {
         id: logEntry.id,
-        answer: ragResult.response,
-        citations: ragResult.citations,
-        confidenceScore: ragResult.confidenceScore,
-        category: ragResult.matchedEntry.actName,
-        disclaimer: ragResult.disclaimer,
+        answer: aiResult.answer,
+        citations: aiResult.citations,
+        confidenceScore: aiResult.confidenceScore,
+        category: aiResult.category,
+        modelUsed: aiResult.modelUsed,
+        disclaimer: aiResult.disclaimer,
+        languageMode: aiResult.languageMode,
+        legalDomains: aiResult.legalDomains,
+        isMultiDomain: aiResult.isMultiDomain,
+        verifiedSources: aiResult.verifiedSources,
+        retrievalQuality: aiResult.retrievalQuality,
+        verificationPassed: aiResult.verificationPassed,
+        missingFacts: aiResult.missingFacts,
+        conversationId: effectiveConvId,
+        searchQueries: aiResult.searchQueries,
+        retrievalLog: aiResult.retrievalLog,
+        excludedChunks: aiResult.excludedChunks,
+        citationProvenance: aiResult.citationProvenance,
+        contextPreview: aiResult.contextPreview,
       },
     });
   } catch (error: any) {
+    console.error('[NepalAdvocate AI Controller Error]:', error);
     return res.status(500).json({
       success: false,
       message: error.message || 'Error processing AI query.',
     });
   }
+};
+
+export const streamLegalAi = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawQuestion = req.body.question || req.body.query;
+    const { language, conversationId } = req.body;
+
+    if (!rawQuestion || typeof rawQuestion !== 'string' || !rawQuestion.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid question is required for legal analysis.',
+      });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+
+    const pythonUrl = config.ollama.pythonEngineUrl;
+    if (pythonUrl) {
+      try {
+        const upstream = await fetch(`${pythonUrl}/api/v1/query/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: rawQuestion.trim(),
+            language: language || 'auto',
+            conversation_id: conversationId || null,
+          }),
+        });
+        if (upstream.ok && upstream.body) {
+          const reader = upstream.body.getReader();
+          const decoder = new TextDecoder();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            res.write(decoder.decode(value, { stream: true }));
+          }
+          return res.end();
+        }
+      } catch {}
+    }
+
+    const aiResult = await SujalAiService.query(rawQuestion.trim(), language || 'auto', conversationId);
+    res.write(`data: ${JSON.stringify({ type: 'token', content: aiResult.answer })}\n\n`);
+    res.write(`data: ${JSON.stringify({ type: 'done', citations: aiResult.citations, category: aiResult.category, disclaimer: aiResult.disclaimer })}\n\n`);
+    return res.end();
+  } catch (error: any) {
+    res.write(`data: ${JSON.stringify({ type: 'error', message: error.message || 'Streaming error' })}\n\n`);
+    return res.end();
+  }
+};
+
+export const resetLegalAiSession = async (req: AuthenticatedRequest, res: Response) => {
+  const { conversationId } = req.body;
+  if (conversationId && typeof conversationId === 'string') {
+    await SujalAiService.resetSession(conversationId.trim());
+  }
+  return res.json({ success: true });
 };

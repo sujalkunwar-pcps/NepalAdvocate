@@ -5,7 +5,11 @@ export const getLawyers = async (req: Request, res: Response) => {
   try {
     const { search, specialization, location, verified } = req.query;
 
-    let lawyers = db.lawyers;
+    let lawyers = db.lawyers.filter((l) => {
+      if (!l.userId) return true;
+      const linked = db.findUserById(l.userId);
+      return !linked || linked.role === 'LAWYER';
+    });
 
     if (search && typeof search === 'string') {
       const q = search.toLowerCase();

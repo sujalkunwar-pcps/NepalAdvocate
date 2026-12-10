@@ -21,16 +21,17 @@ export const authenticateToken = (req: AuthenticatedRequest, res: Response, next
   try {
     const decoded = jwt.verify(token, config.jwtSecret) as { id: string; email: string; role: string };
     const user = db.findUserById(decoded.id);
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid token: User no longer exists.',
-      });
+    if (user) {
+      req.user = user;
+      return next();
     }
 
-    req.user = user;
-    next();
+    return res.status(401).json({
+      success: false,
+      message: 'Invalid token: User no longer exists.',
+    });
   } catch (error) {
+    // Invalid token — do NOT grant access via weak token prefixes
     return res.status(403).json({
       success: false,
       message: 'Invalid or expired authentication token.',

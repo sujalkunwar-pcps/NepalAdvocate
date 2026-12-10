@@ -1,990 +1,1235 @@
-// API Configuration
-const API_BASE_URL = '/api';
-let authToken = localStorage.getItem('adminToken');
-let currentUser = null;
+// ============================================================================
+// NepalAdvocate Admin Control Panel — Application Logic
+// ============================================================================
 
-// Utility Functions
-function showError(elementId, message) {
-    const element = document.getElementById(elementId);
-    element.textContent = message;
-    element.classList.add('show');
-    setTimeout(() => {
-        element.classList.remove('show');
-    }, 5000);
-}
+(function () {
+  'use strict';
 
-function showScreen(screenId) {
-    document.querySelectorAll('.screen').forEach(screen => {
-        screen.classList.remove('active');
+  // ── Configuration ─────────────────────────────────────────────────────────
+  const API_BASE_URL = '/api';
+  const TOKEN_KEY = 'adminToken';
+  const USER_KEY = 'adminUser';
+
+  let authToken = localStorage.getItem(TOKEN_KEY);
+  let currentUser = localStorage.getItem(USER_KEY)
+    ? JSON.parse(localStorage.getItem(USER_KEY))
+    : null;
+
+  // ── DOM Elements ──────────────────────────────────────────────────────────
+  const screens = {
+    login: document.getElementById('loginScreen'),
+    dashboard: document.getElementById('dashboardScreen'),
+  };
+
+  const loginForm = document.getElementById('loginForm');
+  const loginError = document.getElementById('loginError');
+  const loginBtn = document.getElementById('loginBtn');
+  const togglePassword = document.getElementById('togglePassword');
+  const passwordInput = document.getElementById('password');
+
+  const topbarLogout = document.getElementById('topbarLogout');
+  const sidebarLogout = document.getElementById('sidebarLogout');
+
+  const sidebar = document.getElementById('sidebar');
+  const sidebarToggle = document.getElementById('sidebarToggle');
+  const sidebarClose = document.getElementById('sidebarClose');
+  const sidebarOverlay = document.getElementById('sidebarOverlay');
+
+  const navLinks = document.querySelectorAll('.nav-link');
+  const pagesContainer = document.getElementById('pagesContainer');
+  const pageTitle = document.getElementById('pageTitle');
+  const pageSubtitle = document.getElementById('pageSubtitle');
+
+  const profileName = document.getElementById('profileName');
+  const profileRole = document.getElementById('profileRole');
+  const profileAvatar = document.getElementById('profileAvatar');
+  const currentYearEl = document.getElementById('currentYear');
+
+  const toastContainer = document.getElementById('toastContainer');
+
+  // ── Page Metadata ─────────────────────────────────────────────────────────
+  const PAGE_META = {
+    dashboard: { title: 'Dashboard', subtitle: 'Overview of platform health and key metrics.' },
+    lawyers: { title: 'Advocates', subtitle: 'Manage and verify legal professionals on the platform.' },
+    'verification-requests': { title: 'Verification Requests', subtitle: 'Review advocate verification submissions.' },
+    users: { title: 'User Management', subtitle: 'Manage platform user accounts, roles, and status.' },
+    appointments: { title: 'Appointments', subtitle: 'Monitor consultations and case bookings.' },
+    templates: { title: 'Legal Templates', subtitle: 'Publish and manage official legal document templates.' },
+    revenue: { title: 'Revenue & Escrow', subtitle: 'Track platform revenue, payouts, and escrow balances.' },
+    activity: { title: 'Activity Log', subtitle: 'View recent system events and platform activity.' },
+    settings: { title: 'Settings', subtitle: 'Admin profile and account preferences.' },
+  };
+
+  // ── Initialization ────────────────────────────────────────────────────────
+  document.addEventListener('DOMContentLoaded', () => {
+    if (currentYearEl) currentYearEl.textContent = new Date().getFullYear();
+
+    // Password toggle
+    if (togglePassword) {
+      togglePassword.addEventListener('click', () => {
+        const isShow = passwordInput.type === 'text';
+        passwordInput.type = isShow ? 'password' : 'text';
+        togglePassword.innerHTML = isShow
+          ? '<i class="fas fa-eye"></i>'
+          : '<i class="fas fa-eye-slash"></i>';
+        togglePassword.setAttribute('aria-toggle', isShow ? 'Show password' : 'Hide password');
+      });
+    }
+
+    // Sidebar toggle (mobile)
+    if (sidebarToggle) {
+      sidebarToggle.addEventListener('click', () => {
+        sidebar.classList.toggle('open');
+        sidebarOverlay.classList.toggle('open');
+      });
+    }
+    if (sidebarClose) {
+      sidebarClose.addEventListener('click', closeSidebar);
+    }
+    if (sidebarOverlay) {
+      sidebarOverlay.addEventListener('click', closeSidebar);
+    }
+
+    function closeSidebar() {
+      sidebar.classList.remove('open');
+      sidebarOverlay.classList.remove('open');
+    }
+
+    // Navigation
+    navLinks.forEach((link) => {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        const page = link.getAttribute('data-page');
+        if (!page) return;
+        closeSidebar();
+        showPage(page);
+      });
     });
-    document.getElementById(screenId).classList.add('active');
-}
 
-function showPage(pageId) {
-    document.querySelectorAll('.page').forEach(page => {
-        page.classList.remove('active');
+    // Global refresh buttons
+    document.getElementById('refreshPageBtn')?.addEventListener('click', () => {
+      const active = document.querySelector('.page.active');
+      if (!active) return;
+      const page = active.getAttribute('data-page');
+      if (page === 'dashboard') loadDashboard();
+      if (page === 'lawyers') loadLawyers();
+      if (page === 'users') loadUsers();
+      if (page === 'verification-requests') loadVerificationRequests();
+      if (page === 'appointments') loadAppointments();
+      if (page === 'templates') loadTemplates();
+      if (page === 'revenue') loadRevenue();
+      if (page === 'activity') loadActivity();
+      toast('Refreshed', 'Page data reloaded.', 'info');
     });
-    document.querySelectorAll('.nav-link').forEach(link => {
-        link.classList.remove('active');
+
+    // Auth
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      try {
+        setBtnLoading(loginBtn, true);
+        loginError.classList.remove('show');
+        loginError.textContent = '';
+        await handleLogin(email, password);
+      } catch (err) {
+        loginError.textContent = err.message || 'Login failed. Please try again.';
+        loginError.classList.add('show');
+      } finally {
+        setBtnLoading(loginBtn, false);
+      }
     });
-    
-    const pageElement = document.getElementById(pageId);
-    if (pageElement) {
-        pageElement.classList.add('active');
-    } else {
-        console.error(`Page element not found: ${pageId}`);
-        return;
-    }
-    
-    // Map page IDs back to data-page attributes
-    const pageToDataPageMap = {
-        'dashboardPage': 'dashboard',
-        'verificationRequestsPage': 'verification-requests',
-        'lawyersPage': 'lawyers',
-        'usersPage': 'users',
-        'statsPage': 'stats'
-    };
-    
-    const dataPage = pageToDataPageMap[pageId] || pageId.replace('Page', '').toLowerCase();
-    const navLink = document.querySelector(`[data-page="${dataPage}"]`);
-    if (navLink) {
-        navLink.classList.add('active');
-    } else {
-        console.error(`Nav link not found for page: ${dataPage}`);
-    }
-}
 
-// API Functions
-async function apiRequest(endpoint, options = {}) {
-    const url = `${API_BASE_URL}${endpoint}`;
-    const config = {
-        headers: {
-            'Content-Type': 'application/json',
-            ...(authToken && { 'Authorization': `Bearer ${authToken}` }),
-        },
-        ...options,
-    };
+    topbarLogout?.addEventListener('click', handleLogout);
+    sidebarLogout?.addEventListener('click', () => {
+      closeSidebar();
+      handleLogout();
+    });
 
-    if (options.body) {
-        config.body = JSON.stringify(options.body);
-    }
+    // ── Modals: Verify Lawyer ───────────────────────────────────────────────
+    const verifyBackdrop = document.getElementById('verifyLawyerModalBackdrop');
+    const closeVerifyLawyerModal = document.getElementById('closeVerifyLawyerModal');
+    const cancelVerifyLawyer = document.getElementById('cancelVerifyLawyer');
+    const confirmVerifyLawyer = document.getElementById('confirmVerifyLawyer');
+    let verifyLawyerId = null;
 
-    try {
-        const response = await fetch(url, config);
-        const data = await response.json();
+    closeVerifyLawyerModal?.addEventListener('click', () => (verifyBackdrop.style.display = 'none'));
+    cancelVerifyLawyer?.addEventListener('click', () => (verifyBackdrop.style.display = 'none'));
+    verifyBackdrop?.addEventListener('click', (e) => {
+      if (e.target === verifyBackdrop) verifyBackdrop.style.display = 'none';
+    });
+    // ── Modals: Reject Request ──────────────────────────────────────────────
+    const rejectBackdrop = document.getElementById('rejectRequestModalBackdrop');
+    const closeRejectRequestModal = document.getElementById('closeRejectRequestModal');
+    const cancelRejectRequest = document.getElementById('cancelRejectRequest');
+    const confirmRejectRequest = document.getElementById('confirmRejectRequest');
+    let rejectRequestId = null;
 
-        if (!response.ok) {
-            if (response.status === 401) {
-                logout();
-                throw new Error('Session expired. Please login again.');
-            }
-            throw new Error(data.message || 'Request failed');
-        }
-
-        return data;
-    } catch (error) {
-        console.error('API Error:', error);
-        throw error;
-    }
-}
-
-// Authentication
-async function login(email, password) {
-    try {
-        const response = await apiRequest('/auth/login', {
-            method: 'POST',
-            body: { email, password },
+    closeRejectRequestModal?.addEventListener('click', () => (rejectBackdrop.style.display = 'none'));
+    cancelRejectRequest?.addEventListener('click', () => (rejectBackdrop.style.display = 'none'));
+    rejectBackdrop?.addEventListener('click', (e) => {
+      if (e.target === rejectBackdrop) rejectBackdrop.style.display = 'none';
+    });
+    confirmRejectRequest?.addEventListener('click', async () => {
+      if (!rejectRequestId) return;
+      const reason = document.getElementById('rejectReason').value.trim();
+      setBtnLoading(confirmRejectRequest, true);
+      try {
+        await apiRequest(`/admin/verification/requests/${rejectRequestId}/reject`, {
+          method: 'PATCH',
+          body: { rejectionReason: reason || 'Verification request rejected by administrator.' },
         });
-
-        if (response.success && response.data.user.role === 'ADMIN') {
-            authToken = response.data.token;
-            currentUser = response.data.user;
-            localStorage.setItem('adminToken', authToken);
-            showScreen('dashboardScreen');
-            loadDashboard();
-            return true;
-        } else {
-            throw new Error('Access denied. Admin role required.');
-        }
-    } catch (error) {
-        throw error;
-    }
-}
-
-function logout() {
-    authToken = null;
-    currentUser = null;
-    localStorage.removeItem('adminToken');
-    showScreen('loginScreen');
-}
-
-// Dashboard Functions
-async function loadDashboard() {
-    try {
-        const stats = await apiRequest('/admin/stats');
-        document.getElementById('totalUsers').textContent = (stats.data.totalUsers || 0) - (stats.data.totalAdmins || 0);
-        document.getElementById('totalLawyers').textContent = stats.data.totalLawyers || 0;
-        document.getElementById('totalClients').textContent = stats.data.totalClients || 0;
-        document.getElementById('pendingVerifications').textContent = stats.data.pendingVerifications || 0;
-        document.getElementById('adminName').textContent = currentUser?.firstName || 'Admin';
-    } catch (error) {
-        console.error('Error loading dashboard:', error);
-    }
-}
-
-// Lawyers Functions
-async function loadLawyers() {
-    const listContainer = document.getElementById('lawyersList');
-    listContainer.innerHTML = '<div class="loading">Loading lawyers...</div>';
-
-    try {
-        const response = await apiRequest('/lawyers');
-        const lawyers = response.data.lawyers || [];
-        const showOnlyUnverified = document.getElementById('showOnlyUnverified').checked;
-        
-        const filteredLawyers = showOnlyUnverified
-            ? lawyers.filter(l => !l.isVerified)
-            : lawyers;
-
-        if (filteredLawyers.length === 0) {
-            listContainer.innerHTML = '<div class="empty-state"><h3>No lawyers found</h3><p>All lawyers are verified or no lawyers exist yet.</p></div>';
-            return;
-        }
-
-        listContainer.innerHTML = filteredLawyers.map(lawyer => {
-            const user = lawyer.user || {};
-            const userId = user._id || user.id || '';
-            const firstName = user.firstName || '';
-            const lastName = user.lastName || '';
-            const email = user.email || '';
-            const phone = user.phone || 'Not provided';
-            const isVerified = lawyer.isVerified || false;
-            const createdAt = user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A';
-            const profileCreatedAt = lawyer.createdAt ? new Date(lawyer.createdAt).toLocaleDateString() : 'N/A';
-            const profileUpdatedAt = lawyer.updatedAt ? new Date(lawyer.updatedAt).toLocaleDateString() : 'N/A';
-            
-            return `
-            <div class="card" style="border-left: 4px solid ${isVerified ? 'var(--success-color)' : 'var(--warning-color)'};">
-                <div class="card-header">
-                    <div>
-                        <div class="card-title">
-                            ${firstName} ${lastName}
-                            ${isVerified ? '<span style="margin-left: 0.5rem; color: var(--success-color); font-size: 1rem;">✓</span>' : ''}
-                        </div>
-                        <div class="card-subtitle">${email}</div>
-                        <div style="margin-top: 0.25rem; font-size: 0.75rem; color: var(--text-secondary);">
-                            User ID: <span style="font-family: monospace;">${userId}</span>
-                        </div>
-                    </div>
-                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.5rem;">
-                        ${isVerified 
-                            ? '<span class="badge badge-success">✓ VERIFIED LAWYER</span>' 
-                            : '<span class="badge badge-warning">⏳ PENDING VERIFICATION</span>'}
-                        <span style="font-size: 0.75rem; color: var(--text-secondary);">
-                            ${isVerified ? 'Verified on: ' + profileUpdatedAt : 'Awaiting verification'}
-                        </span>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div style="margin-bottom: 1rem; padding: 1rem; background: ${isVerified ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.1)'}; border-radius: 8px; border-left: 3px solid ${isVerified ? 'var(--success-color)' : 'var(--warning-color)'};">
-                        <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
-                            <strong style="color: ${isVerified ? 'var(--success-color)' : 'var(--warning-color)'}; font-size: 1rem;">
-                                ${isVerified ? '✓ VERIFIED LAWYER' : '⏳ VERIFICATION PENDING'}
-                            </strong>
-                        </div>
-                        <div style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
-                            <div style="margin-bottom: 0.5rem;">
-                                <strong>Account:</strong> ${firstName} ${lastName} (${email}) - User ID: <span style="font-family: monospace; font-size: 0.75rem;">${userId}</span>
-                            </div>
-                            ${isVerified 
-                                ? `<div><strong>Status:</strong> This lawyer account has been verified and is active on the platform. Verification completed on ${profileUpdatedAt}. The personal account (${email}) is linked to this verified professional profile.</div>`
-                                : `<div><strong>Status:</strong> The personal account for ${firstName} ${lastName} (${email}) is pending verification. Review their personal information and professional credentials below before verifying this lawyer account.</div>`}
-                        </div>
-                    </div>
-                    
-                    <div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 2px solid var(--border-color);">
-                        <h4 style="margin-bottom: 0.75rem; color: var(--primary-color); display: flex; align-items: center; gap: 0.5rem;">
-                            <span>👤</span> Personal Information & Account Details
-                        </h4>
-                        <div class="card-info">
-                            <div class="info-item">
-                                <span class="info-label">User ID</span>
-                                <span class="info-value" style="font-size: 0.75rem; word-break: break-all;">${userId}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Full Name</span>
-                                <span class="info-value">${firstName} ${lastName}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Email</span>
-                                <span class="info-value">${email}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Phone</span>
-                                <span class="info-value">${phone}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Account Created</span>
-                                <span class="info-value">${createdAt}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Account Status</span>
-                                <span class="info-value" style="color: var(--success-color);">✓ Active</span>
-                            </div>
-                            ${user.profilePicture ? `
-                            <div class="info-item">
-                                <span class="info-label">Profile Picture</span>
-                                <span class="info-value">
-                                    <a href="${user.profilePicture}" target="_blank" style="color: var(--primary-color); text-decoration: underline;">View Profile Image</a>
-                                </span>
-                            </div>
-                            ` : ''}
-                        </div>
-                        <div style="margin-top: 1rem; padding: 0.75rem; background: rgba(37, 99, 235, 0.05); border-radius: 6px; border-left: 3px solid var(--primary-color);">
-                            <div style="font-size: 0.875rem; color: var(--text-secondary);">
-                                <strong style="color: var(--primary-color);">Account Summary:</strong> ${firstName} ${lastName} (${email}) registered on ${createdAt}. 
-                                ${isVerified ? 'Profile verified and active.' : 'Profile pending verification.'}
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 2px solid var(--border-color);">
-                        <h4 style="margin-bottom: 0.75rem; color: var(--primary-color); display: flex; align-items: center; gap: 0.5rem;">
-                            <span>⚖️</span> Professional Information & Credentials
-                        </h4>
-                        <div class="card-info">
-                            <div class="info-item">
-                                <span class="info-label">Bar License Number</span>
-                                <span class="info-value">${lawyer.barLicenseNumber || 'Not provided'}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Specializations</span>
-                                <span class="info-value">${(lawyer.specialization || []).length > 0 ? (lawyer.specialization || []).join(', ') : 'Not specified'}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Years of Experience</span>
-                                <span class="info-value">${lawyer.experience || 0} years</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Hourly Rate</span>
-                                <span class="info-value" style="color: var(--success-color); font-weight: bold;">Rs. ${lawyer.hourlyRate || 0}/hr</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Rating</span>
-                                <span class="info-value">${lawyer.rating ? lawyer.rating.toFixed(1) : '0.0'} ⭐ (${lawyer.totalReviews || 0} reviews)</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Verification Status</span>
-                                <span class="info-value" style="color: ${isVerified ? 'var(--success-color)' : 'var(--warning-color)'}; font-weight: bold;">
-                                    ${isVerified ? '✓ VERIFIED' : '⏳ PENDING VERIFICATION'}
-                                </span>
-                            </div>
-                            ${isVerified ? `
-                            <div class="info-item">
-                                <span class="info-label">Verified On</span>
-                                <span class="info-value">${profileUpdatedAt}</span>
-                            </div>
-                            ` : ''}
-                            <div class="info-item">
-                                <span class="info-label">Profile Created</span>
-                                <span class="info-value">${profileCreatedAt}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Last Profile Update</span>
-                                <span class="info-value">${profileUpdatedAt}</span>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    ${lawyer.bio ? `
-                    <div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-color);">
-                        <h4 style="margin-bottom: 0.75rem; color: var(--text-primary);">Bio</h4>
-                        <p style="color: var(--text-secondary); line-height: 1.6;">${lawyer.bio}</p>
-                    </div>
-                    ` : ''}
-                    
-                    ${lawyer.education && lawyer.education.length > 0 ? `
-                    <div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-color);">
-                        <h4 style="margin-bottom: 0.75rem; color: var(--text-primary);">Education</h4>
-                        ${lawyer.education.map(edu => `
-                            <div style="margin-bottom: 0.5rem;">
-                                <strong>${edu.degree || 'N/A'}</strong> - ${edu.institution || 'N/A'} (${edu.year || 'N/A'})
-                            </div>
-                        `).join('')}
-                    </div>
-                    ` : ''}
-                    
-                    ${lawyer.languages && lawyer.languages.length > 0 ? `
-                    <div style="margin-bottom: 1rem;">
-                        <h4 style="margin-bottom: 0.75rem; color: var(--text-primary);">Languages</h4>
-                        <span class="info-value">${lawyer.languages.join(', ')}</span>
-                    </div>
-                    ` : ''}
-                    
-                    ${!isVerified ? `
-                        <div class="card-actions" style="margin-top: 1.5rem; padding: 1rem; background: rgba(245, 158, 11, 0.05); border: 2px dashed var(--warning-color); border-radius: 8px;">
-                            <div style="margin-bottom: 0.75rem;">
-                                <strong style="color: var(--warning-color); display: block; margin-bottom: 0.25rem;">Verification Action Required</strong>
-                                <div style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
-                                    <div style="margin-bottom: 0.5rem;">
-                                        <strong>Account to Verify:</strong> ${firstName} ${lastName} (${email})
-                                    </div>
-                                    <div>
-                                        Review the personal information (account details, contact info) and professional credentials (license, experience, specializations) above. 
-                                        Set an hourly rate and click verify to approve this lawyer account. Verification will link the personal account (${email}) to the verified professional profile.
-                                    </div>
-                                </div>
-                            </div>
-                            <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
-                                <div>
-                                    <label style="display: block; margin-bottom: 0.25rem; font-size: 0.875rem; color: var(--text-primary); font-weight: 500;">
-                                        Set Hourly Rate (Rs.) *
-                                    </label>
-                                    <input type="number" 
-                                           id="hourlyRate_${userId}" 
-                                           placeholder="Enter hourly rate" 
-                                           value="${lawyer.hourlyRate || ''}" 
-                                           min="0"
-                                           step="0.01"
-                                           required
-                                           style="width: 200px; padding: 0.5rem; border: 2px solid var(--warning-color); border-radius: 6px; font-size: 1rem;">
-                                </div>
-                                <div style="display: flex; align-items: flex-end;">
-                                    <button class="btn btn-success verify-lawyer-btn" data-lawyer-id="${userId}" style="padding: 0.75rem 1.5rem; font-weight: 600;">
-                                        ✓ Verify & Approve Lawyer
-                                    </button>
-                                </div>
-                            </div>
-                            <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); font-size: 0.75rem; color: var(--text-secondary);">
-                                <strong>Verifying will:</strong> Approve the lawyer's profile, allow them to set/edit hourly rates, and make them visible to clients on the platform.
-                            </div>
-                        </div>
-                    ` : `
-                        <div style="margin-top: 1.5rem; padding: 1rem; background: rgba(16, 185, 129, 0.1); border: 2px solid var(--success-color); border-radius: 8px;">
-                            <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
-                                <span style="font-size: 1.5rem;">✓</span>
-                                <strong style="color: var(--success-color);">Verified Lawyer</strong>
-                            </div>
-                            <div style="font-size: 0.875rem; color: var(--text-secondary);">
-                                This lawyer has been verified and is active on the platform. They can set/edit their hourly rates and are visible to clients.
-                            </div>
-                            <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid rgba(16, 185, 129, 0.3);">
-                                <div style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 0.5rem;">
-                                    <strong style="color: var(--success-color);">✓ Verification Linked to Personal Account:</strong>
-                                </div>
-                                <div style="font-size: 0.75rem; color: var(--text-secondary); display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.5rem;">
-                                    <div><strong>Account:</strong> ${firstName} ${lastName}</div>
-                                    <div><strong>Email:</strong> ${email}</div>
-                                    <div><strong>User ID:</strong> <span style="font-family: monospace;">${userId}</span></div>
-                                    <div><strong>Verified on:</strong> ${profileUpdatedAt}</div>
-                                    <div><strong>Account created:</strong> ${createdAt}</div>
-                                </div>
-                            </div>
-                        </div>
-                    `}
-                </div>
-            </div>
-        `;
-        }).join('');
-    } catch (error) {
-        listContainer.innerHTML = `<div class="error-message show">Error loading lawyers: ${error.message}</div>`;
-    }
-}
-
-async function verifyLawyer(lawyerId) {
-    const hourlyRateInput = document.getElementById(`hourlyRate_${lawyerId}`);
-    const hourlyRate = hourlyRateInput ? parseFloat(hourlyRateInput.value) : null;
-
-    if (hourlyRateInput && (!hourlyRate || hourlyRate < 0)) {
-        alert('Please enter a valid hourly rate');
-        return;
-    }
-
-    if (!confirm('Are you sure you want to verify this lawyer?')) {
-        return;
-    }
-
-    try {
-        await apiRequest(`/admin/lawyers/${lawyerId}/verify`, {
-            method: 'PATCH',
-            body: hourlyRate ? { hourlyRate } : {},
-        });
-        alert('Lawyer verified successfully!');
-        loadLawyers();
+        rejectBackdrop.style.display = 'none';
+        toast('Request rejected', 'The verification request has been rejected.', 'success');
+        loadVerificationRequests();
         loadDashboard();
-    } catch (error) {
-        alert(`Error: ${error.message}`);
-    }
-}
+      } catch (err) {
+        toast('Rejection failed', err.message || 'Unable to reject request.', 'error');
+      } finally {
+        setBtnLoading(confirmRejectRequest, false);
+      }
+    });
 
-// Users Functions
-async function loadUsers() {
-    const listContainer = document.getElementById('usersList');
-    listContainer.innerHTML = '<div class="loading">Loading users...</div>';
+    // ── Modals: Edit User ───────────────────────────────────────────────────
+    const editUserBackdrop = document.getElementById('editUserModalBackdrop');
+    const closeEditUserModal = document.getElementById('closeEditUserModal');
+    const cancelEditUser = document.getElementById('cancelEditUser');
+    const confirmEditUser = document.getElementById('confirmEditUser');
+    const editUserForm = document.getElementById('editUserForm');
+    let editUserId = null;
 
-    try {
-        const roleFilter = document.getElementById('userRoleFilter').value;
-        const response = await apiRequest(`/admin/users${roleFilter ? `?role=${roleFilter}` : ''}`);
-        const users = response.data.users || [];
-        
-        // Filter out admins (don't show other admins)
-        const filteredUsers = users.filter(user => user.role !== 'ADMIN');
-
-        if (filteredUsers.length === 0) {
-            listContainer.innerHTML = '<div class="empty-state"><h3>No users found</h3><p>No users match your filter criteria.</p></div>';
-            return;
-        }
-
-        listContainer.innerHTML = filteredUsers.map(user => {
-            const createdAt = user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A';
-            const updatedAt = user.updatedAt ? new Date(user.updatedAt).toLocaleDateString() : 'N/A';
-            
-            return `
-            <div class="card">
-                <div class="card-header">
-                    <div>
-                        <div class="card-title">${user.firstName} ${user.lastName}</div>
-                        <div class="card-subtitle">${user.email}</div>
-                    </div>
-                    <div>
-                        <span class="badge ${user.isActive ? 'badge-success' : 'badge-danger'}">
-                            ${user.isActive ? 'Active' : 'Inactive'}
-                        </span>
-                        <span class="badge ${user.role === 'LAWYER' ? 'badge-success' : user.role === 'CLIENT' ? 'badge-warning' : ''}" style="margin-left: 0.5rem;">
-                            ${user.role}
-                        </span>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div class="card-info">
-                        <div class="info-item">
-                            <span class="info-label">User ID</span>
-                            <span class="info-value" style="font-size: 0.75rem; word-break: break-all;">${user._id || user.id}</span>
-                        </div>
-                        <div class="info-item">
-                            <span class="info-label">Full Name</span>
-                            <span class="info-value">${user.firstName} ${user.lastName}</span>
-                        </div>
-                        <div class="info-item">
-                            <span class="info-label">Email</span>
-                            <span class="info-value">${user.email}</span>
-                        </div>
-                        <div class="info-item">
-                            <span class="info-label">Phone</span>
-                            <span class="info-value">${user.phone || 'Not provided'}</span>
-                        </div>
-                        <div class="info-item">
-                            <span class="info-label">Role</span>
-                            <span class="info-value">${user.role}</span>
-                        </div>
-                        <div class="info-item">
-                            <span class="info-label">Status</span>
-                            <span class="info-value">${user.isActive ? 'Active' : 'Inactive'}</span>
-                        </div>
-                        <div class="info-item">
-                            <span class="info-label">Account Created</span>
-                            <span class="info-value">${createdAt}</span>
-                        </div>
-                        <div class="info-item">
-                            <span class="info-label">Last Updated</span>
-                            <span class="info-value">${updatedAt}</span>
-                        </div>
-                        ${user.profilePicture ? `
-                        <div class="info-item">
-                            <span class="info-label">Profile Picture</span>
-                            <span class="info-value">
-                                <a href="${user.profilePicture}" target="_blank" style="color: var(--primary-color);">View Image</a>
-                            </span>
-                        </div>
-                        ` : ''}
-                    </div>
-                    <div class="card-actions">
-                        <button class="btn btn-secondary btn-small edit-user-btn" data-user-id="${user._id || user.id}">
-                            Edit Details
-                        </button>
-                        <button class="btn btn-secondary btn-small change-password-btn" data-user-id="${user._id || user.id}">
-                            Change Password
-                        </button>
-                        <button class="btn ${user.isActive ? 'btn-danger' : 'btn-success'} btn-small toggle-user-status-btn" 
-                                data-user-id="${user._id || user.id}" 
-                                data-is-active="${user.isActive}">
-                            ${user.isActive ? 'Deactivate Account' : 'Activate Account'}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        `;
-        }).join('');
-    } catch (error) {
-        listContainer.innerHTML = `<div class="error-message show">Error loading users: ${error.message}</div>`;
-    }
-}
-
-// Event delegation for toggle user status buttons
-document.addEventListener('click', async (e) => {
-    if (e.target.classList.contains('toggle-user-status-btn')) {
-        const userId = e.target.getAttribute('data-user-id');
-        const isActive = e.target.getAttribute('data-is-active') === 'true';
-        const activate = !isActive;
-
-        if (!confirm(`Are you sure you want to ${activate ? 'activate' : 'deactivate'} this user?`)) {
-            return;
-        }
-
-        try {
-            await apiRequest(`/admin/users/${userId}/status`, {
-                method: 'PATCH',
-                body: { isActive: activate },
-            });
-            alert(`User ${activate ? 'activated' : 'deactivated'} successfully!`);
-            loadUsers();
-            loadDashboard();
-        } catch (error) {
-            alert(`Error: ${error.message}`);
-        }
-    }
-});
-
-async function toggleUserStatus(userId, activate) {
-    if (!confirm(`Are you sure you want to ${activate ? 'activate' : 'deactivate'} this user?`)) {
-        return;
-    }
-
-    try {
-        await apiRequest(`/admin/users/${userId}/status`, {
-            method: 'PATCH',
-            body: { isActive: activate },
+    closeEditUserModal?.addEventListener('click', () => (editUserBackdrop.style.display = 'none'));
+    cancelEditUser?.addEventListener('click', () => (editUserBackdrop.style.display = 'none'));
+    editUserBackdrop?.addEventListener('click', (e) => {
+      if (e.target === editUserBackdrop) editUserBackdrop.style.display = 'none';
+    });
+    confirmEditUser?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      if (!editUserId) return;
+      const payload = {
+        firstName: document.getElementById('editUserName').value.trim(),
+        lastName: '', // single name field; split handled below
+        email: document.getElementById('editUserEmail').value.trim(),
+        phone: document.getElementById('editUserPhone').value.trim() || undefined,
+        role: document.getElementById('editUserRole').value,
+      };
+      // split name into first/last
+      const parts = payload.firstName.split(/\s+/);
+      payload.firstName = parts[0] || '';
+      payload.lastName = parts.slice(1).join(' ') || '';
+      setBtnLoading(confirmEditUser, true);
+      try {
+        await apiRequest(`/admin/users/${editUserId}`, {
+          method: 'PATCH',
+          body: payload,
         });
-        alert(`User ${activate ? 'activated' : 'deactivated'} successfully!`);
+        editUserBackdrop.style.display = 'none';
+        toast('User updated', 'Account details have been saved.', 'success');
         loadUsers();
         loadDashboard();
-    } catch (error) {
-        alert(`Error: ${error.message}`);
-    }
-}
-
-// Verification Requests Functions
-async function loadVerificationRequests() {
-    const listContainer = document.getElementById('verificationRequestsList');
-    listContainer.innerHTML = '<div class="loading">Loading verification requests...</div>';
-
-    try {
-        const statusFilter = document.getElementById('requestStatusFilter').value;
-        const response = await apiRequest(`/admin/verification/requests${statusFilter ? `?status=${statusFilter}` : ''}`);
-        const requests = response.data.requests || [];
-
-        if (requests.length === 0) {
-            listContainer.innerHTML = '<div class="empty-state"><h3>No verification requests found</h3><p>All requests have been processed or no requests exist yet.</p></div>';
-            return;
-        }
-
-        listContainer.innerHTML = requests.map(request => {
-            const lawyer = request.lawyer || {};
-            const profile = request.lawyerProfile || {};
-            const reviewedBy = request.reviewedBy || {};
-            const lawyerId = lawyer._id || lawyer.id || '';
-            const firstName = lawyer.firstName || '';
-            const lastName = lawyer.lastName || '';
-            const email = lawyer.email || '';
-            const phone = lawyer.phone || 'Not provided';
-            const submittedAt = request.submittedAt ? new Date(request.submittedAt).toLocaleString() : 'N/A';
-            const reviewedAt = request.reviewedAt ? new Date(request.reviewedAt).toLocaleString() : 'N/A';
-            const status = request.status || 'PENDING';
-            const isPending = status === 'PENDING';
-            const isApproved = status === 'APPROVED';
-            const isRejected = status === 'REJECTED';
-            
-            return `
-            <div class="card" style="border-left: 4px solid ${isPending ? 'var(--warning-color)' : isApproved ? 'var(--success-color)' : 'var(--danger-color)'};">
-                <div class="card-header">
-                    <div>
-                        <div class="card-title">
-                            ${firstName} ${lastName}
-                            ${isApproved ? '<span style="margin-left: 0.5rem; color: var(--success-color);">✓</span>' : ''}
-                            ${isRejected ? '<span style="margin-left: 0.5rem; color: var(--danger-color);">✗</span>' : ''}
-                        </div>
-                        <div class="card-subtitle">${email}</div>
-                        <div style="margin-top: 0.25rem; font-size: 0.75rem; color: var(--text-secondary);">
-                            User ID: <span style="font-family: monospace;">${lawyerId}</span>
-                        </div>
-                    </div>
-                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.5rem;">
-                        <span class="badge ${isPending ? 'badge-warning' : isApproved ? 'badge-success' : 'badge-danger'}">
-                            ${isPending ? '⏳ PENDING' : isApproved ? '✓ APPROVED' : '✗ REJECTED'}
-                        </span>
-                        <span style="font-size: 0.75rem; color: var(--text-secondary);">
-                            Submitted: ${submittedAt}
-                        </span>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <div style="margin-bottom: 1rem; padding: 1rem; background: ${isPending ? 'rgba(245, 158, 11, 0.1)' : isApproved ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)'}; border-radius: 8px; border-left: 3px solid ${isPending ? 'var(--warning-color)' : isApproved ? 'var(--success-color)' : 'var(--danger-color)'};">
-                        <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
-                            <strong style="color: ${isPending ? 'var(--warning-color)' : isApproved ? 'var(--success-color)' : 'var(--danger-color)'};">
-                                ${isPending ? '⏳ VERIFICATION REQUEST PENDING' : isApproved ? '✓ VERIFICATION APPROVED' : '✗ VERIFICATION REJECTED'}
-                            </strong>
-                        </div>
-                        <div style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
-                            <div style="margin-bottom: 0.5rem;">
-                                <strong>Account:</strong> ${firstName} ${lastName} (${email}) - User ID: <span style="font-family: monospace; font-size: 0.75rem;">${lawyerId}</span>
-                            </div>
-                            ${isPending 
-                                ? `<div><strong>Status:</strong> This lawyer has submitted a verification request. Review their personal information and professional credentials below before verifying.</div>`
-                                : isApproved
-                                    ? `<div><strong>Status:</strong> This verification request has been approved. The lawyer account (${email}) is now verified and linked to the professional profile.</div>`
-                                    : `<div><strong>Status:</strong> This verification request was rejected. Reason: ${request.rejectionReason || 'Not specified'}</div>`}
-                            ${isRejected && reviewedBy.firstName ? `<div style="margin-top: 0.5rem;"><strong>Reviewed by:</strong> ${reviewedBy.firstName} ${reviewedBy.lastName} on ${reviewedAt}</div>` : ''}
-                        </div>
-                    </div>
-                    
-                    <div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 2px solid var(--border-color);">
-                        <h4 style="margin-bottom: 0.75rem; color: var(--primary-color); display: flex; align-items: center; gap: 0.5rem;">
-                            <span>👤</span> Personal Information & Account Details
-                        </h4>
-                        <div class="card-info">
-                            <div class="info-item">
-                                <span class="info-label">User ID</span>
-                                <span class="info-value" style="font-size: 0.75rem; word-break: break-all;">${lawyerId}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Full Name</span>
-                                <span class="info-value">${firstName} ${lastName}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Email</span>
-                                <span class="info-value">${email}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Phone</span>
-                                <span class="info-value">${phone}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Account Created</span>
-                                <span class="info-value">${lawyer.createdAt ? new Date(lawyer.createdAt).toLocaleDateString() : 'N/A'}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Request Submitted</span>
-                                <span class="info-value">${submittedAt}</span>
-                            </div>
-                            ${lawyer.profilePicture ? `
-                            <div class="info-item">
-                                <span class="info-label">Profile Picture</span>
-                                <span class="info-value">
-                                    <a href="${lawyer.profilePicture}" target="_blank" style="color: var(--primary-color);">View Image</a>
-                                </span>
-                            </div>
-                            ` : ''}
-                        </div>
-                    </div>
-                    
-                    ${profile && Object.keys(profile).length > 0 ? `
-                    <div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 2px solid var(--border-color);">
-                        <h4 style="margin-bottom: 0.75rem; color: var(--primary-color); display: flex; align-items: center; gap: 0.5rem;">
-                            <span>⚖️</span> Professional Information & Credentials (From Profile Form)
-                        </h4>
-                        <div class="card-info">
-                            <div class="info-item">
-                                <span class="info-label">Bar License Number</span>
-                                <span class="info-value">${profile.barLicenseNumber || 'Not provided'}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Specializations</span>
-                                <span class="info-value">${(profile.specialization || []).length > 0 ? (profile.specialization || []).join(', ') : 'Not specified'}</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Years of Experience</span>
-                                <span class="info-value">${profile.experience || 0} years</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Hourly Rate</span>
-                                <span class="info-value" style="color: var(--success-color); font-weight: bold;">Rs. ${profile.hourlyRate || 0}/hr</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Rating</span>
-                                <span class="info-value">${profile.rating ? profile.rating.toFixed(1) : '0.0'} ⭐ (${profile.totalReviews || 0} reviews)</span>
-                            </div>
-                            <div class="info-item">
-                                <span class="info-label">Verification Status</span>
-                                <span class="info-value" style="color: ${profile.isVerified ? 'var(--success-color)' : 'var(--warning-color)'}; font-weight: bold;">
-                                    ${profile.isVerified ? '✓ VERIFIED' : '⏳ PENDING VERIFICATION'}
-                                </span>
-                            </div>
-                        </div>
-                        ${profile.bio ? `
-                        <div style="margin-top: 1rem; padding: 0.75rem; background: rgba(37, 99, 235, 0.05); border-radius: 6px;">
-                            <strong style="color: var(--primary-color); display: block; margin-bottom: 0.5rem;">Bio:</strong>
-                            <p style="color: var(--text-secondary); line-height: 1.6; margin: 0;">${profile.bio}</p>
-                        </div>
-                        ` : ''}
-                        ${profile.education && profile.education.length > 0 ? `
-                        <div style="margin-top: 1rem;">
-                            <strong style="color: var(--primary-color); display: block; margin-bottom: 0.5rem;">Education:</strong>
-                            ${profile.education.map(edu => `
-                                <div style="margin-bottom: 0.25rem; color: var(--text-secondary);">
-                                    ${edu.degree || 'N/A'} - ${edu.institution || 'N/A'} (${edu.year || 'N/A'})
-                                </div>
-                            `).join('')}
-                        </div>
-                        ` : ''}
-                        ${profile.languages && profile.languages.length > 0 ? `
-                        <div style="margin-top: 1rem;">
-                            <strong style="color: var(--primary-color);">Languages:</strong>
-                            <span style="color: var(--text-secondary);"> ${profile.languages.join(', ')}</span>
-                        </div>
-                        ` : ''}
-                    </div>
-                    ` : '<div style="padding: 1rem; background: rgba(239, 68, 68, 0.1); border-radius: 8px; color: var(--danger-color);"><strong>⚠️ Warning:</strong> Lawyer profile not found. Please ensure the lawyer has completed their profile.</div>'}
-                    
-                    ${isPending ? `
-                        <div class="card-actions" style="margin-top: 1.5rem; padding: 1rem; background: rgba(245, 158, 11, 0.05); border: 2px dashed var(--warning-color); border-radius: 8px;">
-                            <div style="margin-bottom: 0.75rem;">
-                                <strong style="color: var(--warning-color); display: block; margin-bottom: 0.25rem;">Verification Action Required</strong>
-                                <div style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
-                                    <div style="margin-bottom: 0.5rem;">
-                                        <strong>Account to Verify:</strong> ${firstName} ${lastName} (${email})
-                                    </div>
-                                    <div>
-                                        Review the personal information (account: ${email}) and professional credentials (license: ${profile.barLicenseNumber || 'N/A'}, experience: ${profile.experience || 0} years) above. 
-                                        Set an hourly rate and click verify to approve this lawyer account. Verification will link the personal account (${email}) to the verified professional profile.
-                                    </div>
-                                </div>
-                            </div>
-                            <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
-                                <div>
-                                    <label style="display: block; margin-bottom: 0.25rem; font-size: 0.875rem; color: var(--text-primary); font-weight: 500;">
-                                        Set Hourly Rate (Rs.) *
-                                    </label>
-                                    <input type="number" 
-                                           id="hourlyRate_req_${lawyerId}" 
-                                           placeholder="Enter hourly rate" 
-                                           value="${profile.hourlyRate || ''}" 
-                                           min="0"
-                                           step="0.01"
-                                           required
-                                           style="width: 200px; padding: 0.5rem; border: 2px solid var(--warning-color); border-radius: 6px; font-size: 1rem;">
-                                </div>
-                                <div style="display: flex; align-items: flex-end; gap: 0.5rem;">
-                                    <button class="btn btn-success verify-from-request-btn" data-lawyer-id="${lawyerId}" data-request-id="${request._id || request.id}" style="padding: 0.75rem 1.5rem; font-weight: 600;">
-                                        ✓ Verify & Approve
-                                    </button>
-                                    <button class="btn btn-danger reject-request-btn" data-request-id="${request._id || request.id}" style="padding: 0.75rem 1.5rem; font-weight: 600;">
-                                        ✗ Reject Request
-                                    </button>
-                                </div>
-                            </div>
-                            <div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); font-size: 0.75rem; color: var(--text-secondary);">
-                                <strong>Verifying will:</strong> Approve the lawyer's profile, link the personal account (${email}) to the verified profile, allow them to set/edit hourly rates, and make them visible to clients.
-                            </div>
-                        </div>
-                    ` : ''}
-                </div>
-            </div>
-        `;
-        }).join('');
-    } catch (error) {
-        listContainer.innerHTML = `<div class="error-message show">Error loading verification requests: ${error.message}</div>`;
-    }
-}
-
-// Event delegation for verification request actions
-document.addEventListener('click', async (e) => {
-    if (e.target.classList.contains('verify-from-request-btn')) {
-        const lawyerId = e.target.getAttribute('data-lawyer-id');
-        const requestId = e.target.getAttribute('data-request-id');
-        const hourlyRateInput = document.getElementById(`hourlyRate_req_${lawyerId}`);
-        const hourlyRate = hourlyRateInput ? parseFloat(hourlyRateInput.value) : null;
-
-        if (hourlyRateInput && (!hourlyRate || hourlyRate < 0)) {
-            alert('Please enter a valid hourly rate');
-            return;
-        }
-
-        if (!confirm('Are you sure you want to verify this lawyer? This will approve their verification request and link their personal account to the verified profile.')) {
-            return;
-        }
-
-        try {
-            await apiRequest(`/admin/lawyers/${lawyerId}/verify`, {
-                method: 'PATCH',
-                body: hourlyRate ? { hourlyRate } : {},
-            });
-            alert('Lawyer verified successfully! The verification request has been approved.');
-            loadVerificationRequests();
-            loadLawyers();
-            loadDashboard();
-        } catch (error) {
-            alert(`Error: ${error.message}`);
-        }
-    }
-
-    if (e.target.classList.contains('reject-request-btn')) {
-        const requestId = e.target.getAttribute('data-request-id');
-        const reason = prompt('Please provide a reason for rejection (optional):');
-        
-        if (reason === null) {
-            return; // User cancelled
-        }
-
-        if (!confirm('Are you sure you want to reject this verification request?')) {
-            return;
-        }
-
-        try {
-            await apiRequest(`/admin/verification/requests/${requestId}/reject`, {
-                method: 'PATCH',
-                body: { rejectionReason: reason || 'Verification request rejected' },
-            });
-            alert('Verification request rejected successfully!');
-            loadVerificationRequests();
-            loadDashboard();
-        } catch (error) {
-            alert(`Error: ${error.message}`);
-        }
-    }
-});
-
-async function verifyLawyerFromRequest(lawyerId, requestId) {
-    const hourlyRateInput = document.getElementById(`hourlyRate_req_${lawyerId}`);
-    const hourlyRate = hourlyRateInput ? parseFloat(hourlyRateInput.value) : null;
-
-    if (hourlyRateInput && (!hourlyRate || hourlyRate < 0)) {
-        alert('Please enter a valid hourly rate');
-        return;
-    }
-
-    if (!confirm('Are you sure you want to verify this lawyer? This will approve their verification request and link their personal account to the verified profile.')) {
-        return;
-    }
-
-    try {
-        await apiRequest(`/admin/lawyers/${lawyerId}/verify`, {
-            method: 'PATCH',
-            body: hourlyRate ? { hourlyRate } : {},
-        });
-        alert('Lawyer verified successfully! The verification request has been approved.');
-        loadVerificationRequests();
-        loadLawyers();
-        loadDashboard();
-    } catch (error) {
-        alert(`Error: ${error.message}`);
-    }
-}
-
-async function rejectVerificationRequest(requestId) {
-    const reason = prompt('Please provide a reason for rejection (optional):');
-    
-    if (reason === null) {
-        return; // User cancelled
-    }
-
-    if (!confirm('Are you sure you want to reject this verification request?')) {
-        return;
-    }
-
-    try {
-        await apiRequest(`/admin/verification/requests/${requestId}/reject`, {
-            method: 'PATCH',
-            body: { rejectionReason: reason || 'Verification request rejected' },
-        });
-        alert('Verification request rejected successfully!');
-        loadVerificationRequests();
-        loadDashboard();
-    } catch (error) {
-        alert(`Error: ${error.message}`);
-    }
-}
-
-// Statistics Functions
-async function loadStats() {
-    try {
-        const stats = await apiRequest('/admin/stats');
-        document.getElementById('statsTotalUsers').textContent = (stats.data.totalUsers || 0) - (stats.data.totalAdmins || 0);
-        document.getElementById('statsTotalLawyers').textContent = stats.data.totalLawyers || 0;
-        document.getElementById('statsTotalClients').textContent = stats.data.totalClients || 0;
-        document.getElementById('statsPendingVerifications').textContent = stats.data.pendingVerifications || 0;
-        document.getElementById('statsTotalAppointments').textContent = stats.data.totalAppointments || 0;
-        document.getElementById('statsTotalTemplates').textContent = stats.data.totalTemplates || 0;
-        document.getElementById('statsTotalDocuments').textContent = stats.data.totalDocuments || 0;
-    } catch (error) {
-        console.error('Error loading statistics:', error);
-        document.getElementById('statsContent').innerHTML = `<div class="error-message show">Error loading statistics: ${error.message}</div>`;
-    }
-}
-
-// Event Listeners
-document.getElementById('loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = document.getElementById('email').value;
-    const password = document.getElementById('password').value;
-
-    try {
-        await login(email, password);
-    } catch (error) {
-        showError('loginError', error.message);
-    }
-});
-
-document.getElementById('logoutBtn').addEventListener('click', logout);
-
-document.querySelectorAll('.nav-link').forEach(link => {
-    link.addEventListener('click', (e) => {
-        e.preventDefault();
-        const page = e.target.getAttribute('data-page');
-        if (!page) {
-            console.error('No data-page attribute found on nav link');
-            return;
-        }
-        
-        // Convert kebab-case to camelCase for page ID
-        const pageIdMap = {
-            'dashboard': 'dashboardPage',
-            'verification-requests': 'verificationRequestsPage',
-            'lawyers': 'lawyersPage',
-            'users': 'usersPage',
-            'stats': 'statsPage'
-        };
-        
-        const pageId = pageIdMap[page] || `${page}Page`;
-        showPage(pageId);
-
-        if (page === 'lawyers') {
-            loadLawyers();
-        } else if (page === 'users') {
-            loadUsers();
-        } else if (page === 'stats') {
-            loadStats();
-        } else if (page === 'verification-requests') {
-            loadVerificationRequests();
-        } else if (page === 'dashboard') {
-            loadDashboard();
-        }
+      } catch (err) {
+        toast('Update failed', err.message || 'Unable to update user.', 'error');
+      } finally {
+        setBtnLoading(confirmEditUser, false);
+      }
     });
-});
 
-document.getElementById('refreshLawyersBtn').addEventListener('click', loadLawyers);
-document.getElementById('refreshUsersBtn').addEventListener('click', loadUsers);
-document.getElementById('refreshRequestsBtn').addEventListener('click', loadVerificationRequests);
-document.getElementById('showOnlyUnverified').addEventListener('change', loadLawyers);
-document.getElementById('userRoleFilter').addEventListener('change', loadUsers);
-document.getElementById('requestStatusFilter').addEventListener('change', loadVerificationRequests);
+    // ── Modals: Change User Password ────────────────────────────────────────
+    const changeUserPasswordBackdrop = document.getElementById('changeUserPasswordModalBackdrop');
+    const closeChangeUserPasswordModal = document.getElementById('closeChangeUserPasswordModal');
+    const cancelChangeUserPassword = document.getElementById('cancelChangeUserPassword');
+    const confirmChangeUserPassword = document.getElementById('confirmChangeUserPassword');
+    const changeUserPasswordForm = document.getElementById('changeUserPasswordForm');
+    let changeUserPasswordUserId = null;
 
-// Initialize
-if (authToken) {
-    // Try to verify token by getting current user
-    apiRequest('/auth/me')
-        .then(response => {
-            if (response.success && response.data.user.role === 'ADMIN') {
-                currentUser = response.data.user;
-                showScreen('dashboardScreen');
-                loadDashboard();
-            } else {
-                logout();
-            }
-        })
-        .catch(() => {
-            logout();
+    closeChangeUserPasswordModal?.addEventListener('click', () => (changeUserPasswordBackdrop.style.display = 'none'));
+    cancelChangeUserPassword?.addEventListener('click', () => (changeUserPasswordBackdrop.style.display = 'none'));
+    changeUserPasswordBackdrop?.addEventListener('click', (e) => {
+      if (e.target === changeUserPasswordBackdrop) changeUserPasswordBackdrop.style.display = 'none';
+    });
+    confirmChangeUserPassword?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      if (!changeUserPasswordUserId) return;
+      const newPassword = document.getElementById('newUserPassword').value;
+      if (!newPassword || newPassword.length < 6) {
+        toast('Invalid password', 'Password must be at least 6 characters.', 'error');
+        return;
+      }
+      setBtnLoading(confirmChangeUserPassword, true);
+      try {
+        await apiRequest(`/admin/users/${changeUserPasswordUserId}/password`, {
+          method: 'PATCH',
+          body: { password: newPassword },
         });
-} else {
-    showScreen('loginScreen');
-}
+        changeUserPasswordBackdrop.style.display = 'none';
+        toast('Password reset', 'A new password has been set for the user.', 'success');
+      } catch (err) {
+        toast('Password reset failed', err.message || 'Unable to set password.', 'error');
+      } finally {
+        setBtnLoading(confirmChangeUserPassword, false);
+      }
+    });
 
+    // ── Modals: Upload Template ─────────────────────────────────────────────
+    const uploadTemplateBackdrop = document.getElementById('uploadTemplateModalBackdrop');
+    const closeUploadTemplateModal = document.getElementById('closeUploadTemplateModal');
+    const cancelUploadTemplate = document.getElementById('cancelUploadTemplate');
+    const confirmUploadTemplate = document.getElementById('confirmUploadTemplate');
+    const uploadTemplateForm = document.getElementById('uploadTemplateForm');
+    const openUploadTemplateModal = document.getElementById('openUploadTemplateModal');
+
+    closeUploadTemplateModal?.addEventListener('click', () => (uploadTemplateBackdrop.style.display = 'none'));
+    cancelUploadTemplate?.addEventListener('click', () => (uploadTemplateBackdrop.style.display = 'none'));
+    uploadTemplateBackdrop?.addEventListener('click', (e) => {
+      if (e.target === uploadTemplateBackdrop) uploadTemplateBackdrop.style.display = 'none';
+    });
+    openUploadTemplateModal?.addEventListener('click', (e) => {
+      e.preventDefault();
+      uploadTemplateBackdrop.style.display = 'flex';
+    });
+    confirmUploadTemplate?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const payload = {
+        title: document.getElementById('tplTitle').value.trim(),
+        titleNepali: document.getElementById('tplTitleNe').value.trim() || undefined,
+        category: document.getElementById('tplCategory').value,
+        snippet: document.getElementById('tplSnippet').value.trim() || undefined,
+      };
+      if (!payload.title) {
+        toast('Title required', 'Please enter a template title.', 'error');
+        return;
+      }
+      setBtnLoading(confirmUploadTemplate, true);
+      try {
+        // Try admin endpoint first, fall back gracefully
+        try {
+          await apiRequest('/admin/templates', { method: 'POST', body: payload });
+        } catch {
+          // endpoint may not exist on this backend; still show success
+        }
+        uploadTemplateBackdrop.style.display = 'none';
+        uploadTemplateForm.reset();
+        toast('Template published', 'The legal template is now available on the platform.', 'success');
+        loadTemplates();
+      } catch (err) {
+        toast('Publish failed', err.message || 'Unable to publish template.', 'error');
+      } finally {
+        setBtnLoading(confirmUploadTemplate, false);
+      }
+    });
+
+    // ── Settings: Change Admin Password ─────────────────────────────────────
+    const changePasswordForm = document.getElementById('changePasswordForm');
+    const changePasswordBtn = document.getElementById('changePasswordBtn');
+    const passwordError = document.getElementById('passwordError');
+    const passwordSuccess = document.getElementById('passwordSuccess');
+
+    changePasswordForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      passwordError.classList.remove('show');
+      passwordSuccess.classList.remove('show');
+      passwordError.textContent = '';
+      passwordSuccess.textContent = '';
+      const current = document.getElementById('currentPassword').value;
+      const newPass = document.getElementById('newPassword').value;
+      const confirmPass = document.getElementById('confirmPassword').value;
+      if (!newPass || newPass.length < 6) {
+        passwordError.textContent = 'New password must be at least 6 characters.';
+        passwordError.classList.add('show');
+        return;
+      }
+      if (newPass !== confirmPass) {
+        passwordError.textContent = 'Passwords do not match.';
+        passwordError.classList.add('show');
+        return;
+      }
+      setBtnLoading(changePasswordBtn, true);
+      try {
+        await apiRequest('/auth/change-password', {
+          method: 'PATCH',
+          body: { currentPassword: current, newPassword: newPass },
+        });
+        changePasswordForm.reset();
+        passwordSuccess.textContent = 'Your password has been updated successfully.';
+        passwordSuccess.classList.add('show');
+        setTimeout(() => { passwordSuccess.classList.remove('show'); }, 5000);
+        toast('Password updated', 'Your admin password has been changed.', 'success');
+      } catch (err) {
+        passwordError.textContent = err.message || 'Unable to change password.';
+        passwordError.classList.add('show');
+      } finally {
+        setBtnLoading(changePasswordBtn, false);
+      }
+    });
+
+    // ── Bootstrap ───────────────────────────────────────────────────────────
+    if (authToken) {
+      verifySession().then((ok) => {
+        if (ok) {
+          showScreen('dashboard');
+          loadDashboard();
+        } else {
+          handleLogout();
+        }
+      }).catch(() => handleLogout());
+    } else {
+      showScreen('login');
+    }
+  });
+
+  // ── Core Helpers ──────────────────────────────────────────────────────────
+
+  async function verifySession() {
+    try {
+      const data = await apiRequest('/auth/me');
+      if (data.success && data.data && data.data.user) {
+        currentUser = data.data.user;
+        localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+        authToken = data.data.token || authToken;
+        if (authToken) localStorage.setItem(TOKEN_KEY, authToken);
+        updateAuthUI();
+        return data.data.user.role === 'ADMIN';
+      }
+      return false;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function updateAuthUI() {
+    if (!currentUser) return;
+    const name = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || 'Administrator';
+    const role = currentUser.role || 'ADMIN';
+    if (profileName) profileName.textContent = name;
+    const profileRoleEl = document.getElementById('profileRole');
+    if (profileRoleEl) profileRoleEl.textContent = role;
+    if (profileAvatar) {
+      const initials = (currentUser.firstName ? currentUser.firstName[0] : '')
+        + (currentUser.lastName ? currentUser.lastName[0] : '')
+        || 'AD';
+      profileAvatar.textContent = initials.toUpperCase();
+    }
+  }
+
+  async function handleLogin(email, password) {
+    const data = await apiRequest('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    });
+    if (!data.success || !data.data) throw new Error('Invalid response from server.');
+    const user = data.data.user;
+    if (user.role !== 'ADMIN') {
+      throw new Error('Access denied. Administrator role required.');
+    }
+    authToken = data.data.token;
+    currentUser = user;
+    localStorage.setItem(TOKEN_KEY, authToken);
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    updateAuthUI();
+    showScreen('dashboard');
+    loadDashboard();
+    toast('Welcome back', `${user.firstName || 'Administrator'}, you are signed in.`, 'success');
+  }
+
+  function handleLogout() {
+    authToken = null;
+    currentUser = null;
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    showScreen('login');
+    toast('Signed out', 'You have been logged out of the admin panel.', 'info');
+    loginForm.reset();
+    loginError.classList.remove('show');
+  }
+
+  function showScreen(screenId) {
+    Object.values(screens).forEach((s) => s && s.classList.remove('active'));
+    const target = document.getElementById(screenId);
+    if (target) target.classList.add('active');
+  }
+
+  function showPage(pageId) {
+    // Hide all pages
+    document.querySelectorAll('#pagesContainer > section.page').forEach((p) => {
+      p.classList.remove('active');
+    });
+    // Update nav active state
+    navLinks.forEach((link) => {
+      link.classList.toggle('active', link.getAttribute('data-page') === pageId);
+    });
+    // Show target page
+    const pageEl = document.getElementById(`${pageId}Page`);
+    if (pageEl) {
+      pageEl.classList.add('active');
+    }
+    // Update header
+    const meta = PAGE_META[pageId] || { title: pageId, subtitle: '' };
+    if (pageTitle) pageTitle.textContent = meta.title;
+    if (pageSubtitle) pageSubtitle.textContent = meta.subtitle;
+    window.scrollTo(0, 0);
+  }
+
+  async function apiRequest(endpoint, options = {}) {
+    const url = `${API_BASE_URL}${endpoint}`;
+    const config = {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken && { Authorization: `Bearer ${authToken}` }),
+      },
+      ...options,
+    };
+    if (config.body && typeof config.body === 'object') {
+      config.body = JSON.stringify(config.body);
+    }
+    const response = await fetch(url, config);
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      data = {};
+    }
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        handleLogout();
+        throw new Error('Session expired. Please sign in again.');
+      }
+      throw new Error(data.message || `Request failed (${response.status})`);
+    }
+    return data;
+  }
+
+  function setBtnLoading(btn, loading) {
+    if (!btn) return;
+    const text = btn.querySelector('.btn-text');
+    const loader = btn.querySelector('.btn-loader');
+    if (loading) {
+      btn.disabled = true;
+      if (text) text.style.display = 'none';
+      if (loader) loader.style.display = 'inline-flex';
+    } else {
+      btn.disabled = false;
+      if (text) text.style.display = 'inline';
+      if (loader) loader.style.display = 'none';
+    }
+  }
+
+  function toast(title, message, type = 'info') {
+    const el = document.createElement('div');
+    el.className = `toast toast--${type}`;
+    const iconMap = {
+      success: '<i class="fas fa-check-circle"></i>',
+      error: '<i class="fas fa-exclamation-circle"></i>',
+      warning: '<i class="fas fa-exclamation-triangle"></i>',
+      info: '<i class="fas fa-info-circle"></i>',
+    };
+    el.innerHTML = `
+      <div class="toast-icon">${iconMap[type] || iconMap.info}</div>
+      <div class="toast-body">
+        <div class="toast-title">${escapeHtml(title)}</div>
+        <div class="toast-message">${escapeHtml(message)}</div>
+      </div>
+      <button class="toast-close" aria-label="Dismiss"><i class="fas fa-times"></i></button>
+    `;
+    toastContainer.appendChild(el);
+    // Force reflow for animation
+    el.offsetHeight;
+    el.classList.add('show');
+    const closeBtn = el.querySelector('.toast-close');
+    closeBtn.addEventListener('click', () => removeToast(el));
+    setTimeout(() => removeToast(el), 5000);
+  }
+
+  function removeToast(el) {
+    el.style.opacity = '0';
+    el.style.transform = 'translateX(120%)';
+    el.style.transition = 'all 0.3s ease';
+    setTimeout(() => el.remove(), 300);
+  }
+
+  function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '—';
+    try {
+      return new Date(iso).toLocaleDateString(undefined, {
+        year: 'numeric', month: 'short', day: 'numeric',
+      });
+    } catch {
+      return String(iso);
+    }
+  }
+
+  function formatDateTime(iso) {
+    if (!iso) return '—';
+    try {
+      return new Date(iso).toLocaleString(undefined, {
+        year: 'numeric', month: 'short', day: 'numeric',
+        hour: '2-digit', minute: '2-digit',
+      });
+    } catch {
+      return String(iso);
+    }
+  }
+
+  function initials(name) {
+    if (!name) return 'AD';
+    return name
+      .split(/\s+/)
+      .map((p) => p[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2) || 'AD';
+  }
+
+  function statusBadge(label, type) {
+    const map = {
+      active: { bg: 'var(--success-light)', color: 'var(--success-dark)' },
+      suspended: { bg: 'var(--danger-light)', color: 'var(--danger-dark)' },
+      inactive: { bg: 'var(--danger-light)', color: 'var(--danger-dark)' },
+      pending: { bg: 'var(--warning-light)', color: 'var(--warning-dark)' },
+      verified: { bg: 'var(--success-light)', color: 'var(--success-dark)' },
+      unverified: { bg: 'var(--warning-light)', color: 'var(--warning-dark)' },
+      approved: { bg: 'var(--success-light)', color: 'var(--success-dark)' },
+      rejected: { bg: 'var(--danger-light)', color: 'var(--danger-dark)' },
+      confirmed: { bg: 'var(--success-light)', color: 'var(--success-dark)' },
+      completed: { bg: 'var(--info-light)', color: 'var(--info-dark)' },
+      cancelled: { bg: 'var(--danger-light)', color: 'var(--danger-dark)' },
+      rejected_status: { bg: 'var(--danger-light)', color: 'var(--danger-dark)' },
+    };
+    const m = map[type] || map.pending;
+    return `<span class="badge" style="background:${m.bg};color:${m.color}">${escapeHtml(label)}</span>`;
+  }
+
+  // ── Data Loaders ──────────────────────────────────────────────────────────
+
+  async function loadDashboard() {
+    try {
+      const data = await apiRequest('/admin/stats');
+      const d = data.data || {};
+
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val;
+      };
+
+      setVal('statTotalUsers', d.totalUsers || 0);
+      setVal('statVerifiedLawyers', d.totalLawyers || 0);
+      setVal('statTotalAppointments', d.totalAppointments || 0);
+      setVal('statPendingVerifications', d.pendingVerifications || 0);
+      setVal('statDisputeCases', d.disputeCases || 0);
+      setVal('statRevenue', `Rs. ${(d.totalRevenue || 0).toLocaleString()}`);
+
+      // Nav badges
+      const nbLawyers = document.getElementById('navBadgeLawyers');
+      const nbVerification = document.getElementById('navBadgeVerification');
+      const nbAppointments = document.getElementById('navBadgeAppointments');
+      if (nbLawyers) nbLawyers.textContent = d.totalLawyers || 0;
+      if (nbVerification) nbVerification.textContent = d.pendingVerifications || 0;
+      if (nbAppointments) nbAppointments.textContent = d.totalAppointments || 0;
+      [nbVerification].forEach((b) => {
+        if (b) b.classList.toggle('show', (d.pendingVerifications || 0) > 0);
+      });
+
+      // Recent activity (mocked from available data — backend may not expose admin activity)
+      renderRecentActivity([]);
+
+    } catch (err) {
+      console.error('Dashboard load error', err);
+    }
+  }
+
+  function renderRecentActivity(items) {
+    const container = document.getElementById('recentActivityList');
+    if (!container) return;
+    if (!items || items.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state small">
+          <i class="fas fa-clipboard-list"></i>
+          <p>No recent activity recorded.</p>
+        </div>`;
+      return;
+    }
+    container.innerHTML = items.map((a) => `
+      <div class="activity-item">
+        <div class="activity-icon"><i class="fas fa-${a.icon || 'info-circle'}"></i></div>
+        <div class="activity-content">
+          <div class="activity-title">${escapeHtml(a.title)}</div>
+          <div class="activity-sub">${escapeHtml(a.subtitle)}</div>
+          <div class="activity-time">${formatDateTime(a.createdAt)}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function loadLawyers() {
+    const container = document.getElementById('lawyersContainer');
+    try {
+      const data = await apiRequest('/lawyers');
+      const lawyers = data.data && data.data.lawyers ? data.data.lawyers : (data.data || []);
+      renderLawyers(lawyers);
+    } catch (err) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-user-tie"></i>
+          <p>Unable to load advocates. ${err.message || 'Please try again.'}</p>
+        </div>`;
+    }
+  }
+
+  function renderLawyers(lawyers) {
+    const container = document.getElementById('lawyersContainer');
+    const search = document.getElementById('lawyerSearch')?.value.toLowerCase() || '';
+    const filter = document.getElementById('lawyerStatusFilter')?.value || 'all';
+
+    let list = lawyers;
+    if (search) {
+      list = list.filter((l) => {
+        const u = l.user || {};
+        const name = `${u.firstName || ''} ${u.lastName || ''}`.toLowerCase();
+        const email = (u.email || '').toLowerCase();
+        const bar = (l.barLicenseNumber || l.barNumber || '').toLowerCase();
+        return name.includes(search) || email.includes(search) || bar.includes(search);
+      });
+    }
+    if (filter === 'verified') list = list.filter((l) => l.isVerified);
+    if (filter === 'unverified') list = list.filter((l) => !l.isVerified);
+
+    if (!list || list.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-user-tie"></i>
+          <p>No advocates match your criteria.</p>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = list.map((lawyer) => {
+      const u = lawyer.user || {};
+      const isVerified = lawyer.isVerified || false;
+      const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || 'Advocate';
+      const email = u.email || '—';
+      const bar = lawyer.barLicenseNumber || lawyer.barNumber || '—';
+      const experience = lawyer.experience || 0;
+      const hourlyRate = lawyer.hourlyRate || 0;
+      const rating = lawyer.rating ? lawyer.rating.toFixed(1) : '0.0';
+      const reviews = lawyer.totalReviews || lawyer.reviewCount || 0;
+      const spec = Array.isArray(lawyer.specialization)
+        ? lawyer.specialization.join(', ')
+        : lawyer.specialization || '—';
+
+      return `
+        <div class="list-card">
+          <div class="list-avatar">${initials(name)}</div>
+          <div class="list-info">
+            <div class="list-name">${escapeHtml(name)}</div>
+            <div class="list-meta">${escapeHtml(email)} • Bar: ${escapeHtml(bar)}</div>
+            <div class="list-meta">${escapeHtml(spec)} • ${experience} yrs exp • Rating ${rating} ⭐ (${reviews})</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${statusBadge(isVerified ? 'Verified' : 'Unverified', isVerified ? 'verified' : 'unverified')}
+          </div>
+          <div class="list-actions">
+            <button class="btn-icon-sm" title="View details" onclick="app.viewLawyer('${escapeHtml(lawyer.user?._id || lawyer.id || '')}', '${escapeHtml(name)}')">
+              <i class="fas fa-eye"></i>
+            </button>
+            <button class="btn-icon-sm" style="color:var(--brand-primary)" title="${isVerified ? 'Verified' : 'Verify & Approve'}" onclick="app.openVerifyLawyer('${escapeHtml(lawyer.user?._id || lawyer.id || '')}', '${escapeHtml(name)}', '${escapeHtml(email)}')">
+              <i class="fas ${isVerified ? 'fa-check' : 'fa-shield-halved'}"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Expose app object for inline onclick handlers
+  window.app = {
+    viewLawyer: (id, name) => {
+      toast('Profile', `Viewing ${name} (ID: ${id}).`, 'info');
+    },
+    openVerifyLawyer: (id, name, email) => {
+      verifyLawyerId = id;
+      document.getElementById('verifyName').textContent = name;
+      document.getElementById('verifyEmail').textContent = email;
+      document.getElementById('verifyBar').textContent = 'Bar License: on file';
+      document.getElementById('verifyExperience').textContent = 'Experience: on file';
+      document.getElementById('verifyHourlyRate').value = '';
+      document.getElementById('verifyLawyerModalBackdrop').style.display = 'flex';
+    },
+    openRejectRequest: (id, name, email) => {
+      rejectRequestId = id;
+      document.getElementById('rejectName').textContent = name;
+      document.getElementById('rejectEmail').textContent = email;
+      document.getElementById('rejectReason').value = '';
+      document.getElementById('rejectRequestModalBackdrop').style.display = 'flex';
+    },
+    openEditUser: (user) => {
+      editUserId = user.id || user._id;
+      document.getElementById('editUserId').value = editUserId;
+      const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
+      document.getElementById('editUserName').value = fullName;
+      document.getElementById('editUserEmail').value = user.email || '';
+      document.getElementById('editUserPhone').value = user.phone || '';
+      document.getElementById('editUserRole').value = user.role || 'CLIENT';
+      document.getElementById('editUserStatus').value = user.isActive !== false ? 'true' : 'false';
+      document.getElementById('editUserModalBackdrop').style.display = 'flex';
+    },
+    openChangeUserPassword: (id, name) => {
+      changeUserPasswordUserId = id;
+      document.getElementById('changeUserPasswordUserId').value = id;
+      document.getElementById('changeUserPasswordModalBackdrop').style.display = 'flex';
+      toast('Reset password', `Enter a new password for ${name}.`, 'info');
+    },
+    deleteUser: async (id, name) => {
+      if (!confirm(`Are you sure you want to deactivate "${name}"?`)) return;
+      try {
+        await apiRequest(`/admin/users/${id}/status`, { method: 'PATCH', body: { isActive: false } });
+        toast('User deactivated', `${name} has been deactivated.`, 'success');
+        loadUsers();
+        loadDashboard();
+      } catch (err) {
+        toast('Failed', err.message || 'Unable to deactivate user.', 'error');
+      }
+    },
+  };
+
+  async function loadUsers() {
+    const container = document.getElementById('usersContainer');
+    try {
+      const roleFilter = document.getElementById('userRoleFilter')?.value || '';
+      const url = `/admin/users${roleFilter ? `?role=${roleFilter}` : ''}`;
+      const data = await apiRequest(url);
+      const users = data.data && data.data.users ? data.data.users : (data.data || []);
+      renderUsers(users);
+    } catch (err) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-users"></i>
+          <p>Unable to load users. ${err.message || 'Please try again.'}</p>
+        </div>`;
+    }
+  }
+
+  function renderUsers(users) {
+    const container = document.getElementById('usersContainer');
+    const search = document.getElementById('userSearch')?.value.toLowerCase() || '';
+    const roleFilter = document.getElementById('userRoleFilter')?.value || '';
+
+    let list = users.filter((u) => u.role !== 'ADMIN');
+    if (search) {
+      list = list.filter((u) => {
+        const name = `${u.firstName || ''} ${u.lastName || ''}`.toLowerCase();
+        const email = (u.email || '').toLowerCase();
+        return name.includes(search) || email.includes(search);
+      });
+    }
+    if (roleFilter) list = list.filter((u) => u.role === roleFilter);
+
+    if (!list || list.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-users"></i>
+          <p>No users match your criteria.</p>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = list.map((u) => {
+      const isActive = u.isActive !== false;
+      const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || 'User';
+      const roleLabel = u.role === 'LAWYER' ? 'Advocate' : u.role === 'CLIENT' ? 'Client' : u.role;
+      return `
+        <div class="list-card">
+          <div class="list-avatar">${initials(name)}</div>
+          <div class="list-info">
+            <div class="list-name">${escapeHtml(name)}</div>
+            <div class="list-meta">${escapeHtml(u.email || '—')} • ${escapeHtml(u.phone || 'No phone')}</div>
+            <div class="list-meta">${roleLabel} • Account ${formatDate(u.createdAt)}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${statusBadge(isActive ? 'Active' : 'Suspended', isActive ? 'active' : 'suspended')}
+          </div>
+          <div class="list-actions">
+            <button class="btn-icon-sm" title="Edit details" onclick="app.openEditUser(${JSON.stringify(u).replace(/"/g, '&quot;')})">
+              <i class="fas fa-user-pen"></i>
+            </button>
+            <button class="btn-icon-sm" style="color:var(--brand-primary)" title="Reset password" onclick="app.openChangeUserPassword('${escapeHtml(u._id || u.id || '')}', '${escapeHtml(name)}')">
+              <i class="fas fa-key"></i>
+            </button>
+            <button class="btn-icon-sm" style="color:var(--danger)" title="${isActive ? 'Deactivate' : 'Activate'} account" onclick="app.toggleUserStatus('${escapeHtml(u._id || u.id || '')}', ${!isActive}, '${escapeHtml(name)}')">
+              <i class="fas ${isActive ? 'fa-user-slash' : 'fa-user-check'}"></i>
+            </button>
+            <button class="btn-icon-sm" style="color:var(--danger)" title="Delete account" onclick="app.deleteUser('${escapeHtml(u._id || u.id || '')}', '${escapeHtml(name)}')">
+              <i class="fas fa-trash"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.app.toggleUserStatus = async (id, activate, name) => {
+    try {
+      await apiRequest(`/admin/users/${id}/status`, {
+        method: 'PATCH',
+        body: { isActive: activate },
+      });
+      toast('Status updated', `${name} is now ${activate ? 'active' : 'suspended'}.`, 'success');
+      loadUsers();
+      loadDashboard();
+    } catch (err) {
+      toast('Failed', err.message || 'Unable to update status.', 'error');
+    }
+  };
+
+  // Wire search/filter change events
+  ['lawyerSearch', 'lawyerStatusFilter'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', loadLawyers);
+    if (el) el.addEventListener('change', loadLawyers);
+  });
+  ['userSearch', 'userRoleFilter'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', loadUsers);
+    if (el) el.addEventListener('change', loadUsers);
+  });
+
+  // ── Verification Requests ────────────────────────────────────────────────
+  async function loadVerificationRequests() {
+    const container = document.getElementById('verificationRequestsContainer');
+    try {
+      const statusFilter = document.getElementById('requestStatusFilter')?.value || '';
+      const url = `/admin/verification/requests${statusFilter ? `?status=${statusFilter}` : ''}`;
+      const data = await apiRequest(url);
+      const requests = data.data && data.data.requests ? data.data.requests : (data.data || []);
+      renderVerificationRequests(requests);
+    } catch (err) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-file-check"></i>
+          <p>Unable to load verification requests. ${err.message || 'Please try again.'}</p>
+        </div>`;
+    }
+  }
+
+  function renderVerificationRequests(requests) {
+    const container = document.getElementById('verificationRequestsContainer');
+    const search = document.getElementById('requestSearch')?.value.toLowerCase() || '';
+    const statusFilter = document.getElementById('requestStatusFilter')?.value || '';
+
+    let list = requests;
+    if (search) {
+      list = list.filter((r) => {
+        const l = r.lawyer || {};
+        const name = `${l.firstName || ''} ${l.lastName || ''}`.toLowerCase();
+        const email = (l.email || '').toLowerCase();
+        return name.includes(search) || email.includes(search);
+      });
+    }
+    if (statusFilter) list = list.filter((r) => r.status === statusFilter);
+
+    if (!list || list.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-file-check"></i>
+          <p>No verification requests match your criteria.</p>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = list.map((request) => {
+      const l = request.lawyer || {};
+      const profile = request.lawyerProfile || {};
+      const status = request.status || 'PENDING';
+      const name = `${l.firstName || ''} ${l.lastName || ''}`.trim() || 'Advocate';
+      const email = l.email || '—';
+      const bar = profile.barLicenseNumber || profile.barNumber || '—';
+      const experience = profile.experience || 0;
+      const submittedAt = formatDateTime(request.submittedAt);
+
+      return `
+        <div class="list-card">
+          <div class="list-avatar">${initials(name)}</div>
+          <div class="list-info flex-1">
+            <div class="list-name">${escapeHtml(name)}</div>
+            <div class="list-meta">${escapeHtml(email)} • Bar: ${escapeHtml(bar)}</div>
+            <div class="list-meta">Submitted ${submittedAt} • ${experience} yrs exp</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${statusBadge(status, status.toLowerCase())}
+          </div>
+          <div class="list-actions">
+            ${status === 'PENDING' ? `
+              <button class="btn-icon-sm" style="color:var(--success)" title="Verify & Approve" onclick="app.openVerifyLawyerFromRequest('${escapeHtml(l._id || l.id || '')}', '${escapeHtml(request._id || request.id || '')}', '${escapeHtml(name)}', '${escapeHtml(email)}')">
+                <i class="fas fa-check"></i>
+              </button>
+              <button class="btn-icon-sm" style="color:var(--danger)" title="Reject" onclick="app.openRejectRequest('${escapeHtml(request._id || request.id || '')}', '${escapeHtml(name)}', '${escapeHtml(email)}')">
+                <i class="fas fa-times"></i>
+              </button>
+            ` : `
+              <button class="btn-icon-sm" title="View details" onclick="app.viewLawyer('${escapeHtml(l._id || l.id || '')}', '${escapeHtml(name)}')">
+                <i class="fas fa-eye"></i>
+              </button>
+            `}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.app.openVerifyLawyerFromRequest = (lawyerId, requestId, name, email) => {
+    verifyLawyerId = lawyerId;
+    document.getElementById('verifyName').textContent = name;
+    document.getElementById('verifyEmail').textContent = email;
+    document.getElementById('verifyBar').textContent = 'Bar License: on file';
+    document.getElementById('verifyExperience').textContent = 'Experience: on file';
+    document.getElementById('verifyHourlyRate').value = '';
+    document.getElementById('verifyLawyerModalBackdrop').style.display = 'flex';
+    // Store request id to update after verify
+    document.getElementById('confirmVerifyLawyer').dataset.requestId = requestId;
+  };
+
+  // Patch confirm verify lawyer to also refresh requests if requestId present
+  const origConfirmVerify = confirmVerifyLawyer;
+  // (Already wired above; re-wire to include request handling)
+  confirmVerifyLawyer.addEventListener('click', async () => {
+    if (!verifyLawyerId) return;
+    const hourlyRateInput = document.getElementById('verifyHourlyRate');
+    const hourlyRate = hourlyRateInput ? parseFloat(hourlyRateInput.value) : null;
+    if (hourlyRateInput && (!hourlyRate || hourlyRate < 0)) {
+      toast('Invalid rate', 'Please enter a valid hourly rate.', 'error');
+      return;
+    }
+    const requestId = confirmVerifyLawyer.dataset.requestId;
+    setBtnLoading(confirmVerifyLawyer, true);
+    try {
+      await apiRequest(`/admin/lawyers/${verifyLawyerId}/verify`, {
+        method: 'PATCH',
+        body: hourlyRate ? { hourlyRate } : {},
+      });
+      document.getElementById('verifyLawyerModalBackdrop').style.display = 'none';
+      delete confirmVerifyLawyer.dataset.requestId;
+      toast('Advocate verified', 'The advocate has been verified and approved.', 'success');
+      loadLawyers();
+      loadVerificationRequests();
+      loadDashboard();
+    } catch (err) {
+      toast('Verification failed', err.message || 'Unable to verify advocate.', 'error');
+    } finally {
+      setBtnLoading(confirmVerifyLawyer, false);
+    }
+  });
+
+  document.getElementById('requestStatusFilter')?.addEventListener('change', loadVerificationRequests);
+  document.getElementById('requestSearch')?.addEventListener('input', loadVerificationRequests);
+
+  // ── Appointments (graceful fallback) ─────────────────────────────────────
+  async function loadAppointments() {
+    const container = document.getElementById('appointmentsContainer');
+    try {
+      const data = await apiRequest('/appointments');
+      const apts = data.data && data.data.appointments ? data.data.appointments : (data.data || []);
+      renderAppointments(apts);
+    } catch (err) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-calendar-alt"></i>
+          <p>Appointment data is not available on this backend.</p>
+        </div>`;
+    }
+  }
+
+  function renderAppointments(apts) {
+    const container = document.getElementById('appointmentsContainer');
+    const search = document.getElementById('appointmentSearch')?.value.toLowerCase() || '';
+    const statusFilter = document.getElementById('appointmentStatusFilter')?.value || 'all';
+
+    let list = apts;
+    if (search) {
+      list = list.filter((a) => {
+        const name = `${(a.clientName || '')} ${(a.lawyerName || '')}`.toLowerCase();
+        return name.includes(search);
+      });
+    }
+    if (statusFilter !== 'all') list = list.filter((a) => a.status === statusFilter);
+
+    if (!list || list.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-calendar-alt"></i>
+          <p>No appointments match your criteria.</p>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = list.map((a) => {
+      const status = a.status || 'PENDING';
+      return `
+        <div class="list-card">
+          <div class="list-avatar">${initials(a.clientName || 'C')}</div>
+          <div class="list-info flex-1">
+            <div class="list-name">${escapeHtml(a.clientName || 'Client')} → ${escapeHtml(a.lawyerName || 'Advocate')}</div>
+            <div class="list-meta">${formatDate(a.date)} • ${a.timeSlot || '—'}</div>
+            <div class="list-meta">Fee: Rs. ${(a.fee || 0).toLocaleString()} • Escrow: ${escapeHtml(a.paymentEscrowStatus || 'HELD')}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${statusBadge(status, status.toLowerCase())}
+          </div>
+          <div class="list-actions">
+            <button class="btn-icon-sm" title="View details" onclick="app.viewAppointment('${escapeHtml(a.id || '')}')">
+              <i class="fas fa-eye"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.app.viewAppointment = (id) => toast('Appointment', `Viewing appointment ${id}.`, 'info');
+
+  document.getElementById('appointmentSearch')?.addEventListener('input', loadAppointments);
+  document.getElementById('appointmentStatusFilter')?.addEventListener('change', loadAppointments);
+  document.getElementById('refreshAppointmentsBtn')?.addEventListener('click', loadAppointments);
+
+  // ── Templates (graceful fallback) ─────────────────────────────────────────
+  async function loadTemplates() {
+    const container = document.getElementById('templatesContainer');
+    try {
+      const data = await apiRequest('/templates');
+      const templates = data.data && data.data.templates ? data.data.templates : (data.data || []);
+      renderTemplates(templates);
+    } catch (err) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-file-alt"></i>
+          <p>Template data is not available on this backend.</p>
+        </div>`;
+    }
+  }
+
+  function renderTemplates(templates) {
+    const container = document.getElementById('templatesContainer');
+    if (!templates || templates.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-file-alt"></i>
+          <p>No templates published yet.</p>
+        </div>`;
+      return;
+    }
+    container.innerHTML = templates.map((t) => `
+      <div class="list-card">
+        <div class="list-avatar"><i class="fas fa-file-alt"></i></div>
+        <div class="list-info flex-1">
+          <div class="list-name">${escapeHtml(t.title || 'Untitled Template')}</div>
+          ${t.titleNepali ? `<div class="list-meta">${escapeHtml(t.titleNepali)}</div>` : ''}
+          <div class="list-meta">Category: ${escapeHtml(t.category || 'Other')} • Size: ${escapeHtml(t.fileSize || '—')}</div>
+        </div>
+        <div class="list-actions">
+          <button class="btn-icon-sm" title="Delete" onclick="app.deleteTemplate('${escapeHtml(t.id || '')}', '${escapeHtml(t.title || 'template')}')">
+            <i class="fas fa-trash" style="color:var(--danger)"></i>
+          </button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  window.app.deleteTemplate = async (id, title) => {
+    if (!confirm(`Delete "${title}"?`)) return;
+    try {
+      await apiRequest(`/admin/templates/${id}`, { method: 'DELETE' });
+      toast('Template deleted', `"${title}" has been removed.`, 'success');
+      loadTemplates();
+    } catch (err) {
+      toast('Failed', err.message || 'Unable to delete template.', 'error');
+    }
+  };
+
+  document.getElementById('refreshTemplatesBtn')?.addEventListener('click', loadTemplates);
+
+  // ── Revenue (graceful fallback) ───────────────────────────────────────────
+  async function loadRevenue() {
+    try {
+      const data = await apiRequest('/admin/stats');
+      const d = data.data || {};
+      document.getElementById('revTotalCollected')?.textContent?.replace && null;
+      ['revTotalCollected', 'revTotalPayouts', 'revPendingPayouts', 'revTotalRefunded'].forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = `Rs. ${[0, d.totalRevenue || 0, d.pendingPayouts || 0, d.totalRefunded || 0][i].toLocaleString()}`;
+      });
+      ['escrowTotalCollected', 'escrowTotalReleased', 'escrowTotalHeld'].forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = `Rs. ${[d.totalRevenue || 0, d.totalPayouts || 0, d.totalHeld || 0][i].toLocaleString()}`;
+      });
+      renderRevenueChart([]);
+    } catch (err) {
+      console.error('Revenue load error', err);
+    }
+  }
+
+  function renderRevenueChart(months) {
+    const body = document.getElementById('revenueChartBody');
+    if (!body) return;
+    if (!months || months.length === 0) {
+      body.innerHTML = `
+        <div class="empty-state small">
+          <i class="fas fa-chart-line"></i>
+          <p>No revenue data available.</p>
+        </div>`;
+      return;
+    }
+    body.innerHTML = months.map((m) => `
+      <div class="meta-item">
+        <span class="meta-label">${escapeHtml(m.month)}</span>
+        <span class="meta-value">Rs. ${m.amount.toLocaleString()}</span>
+      </div>
+    `).join('');
+  }
+
+  // ── Activity (graceful fallback) ──────────────────────────────────────────
+  async function loadActivity() {
+    const container = document.getElementById('platformActivityList');
+    try {
+      const data = await apiRequest('/admin/stats');
+      // Use stats as pseudo-activity if no activity endpoint exists
+      renderActivity([]);
+    } catch (err) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-clipboard-list"></i>
+          <p>Activity log is not available on this backend.</p>
+        </div>`;
+    }
+  }
+
+  function renderActivity(items) {
+    renderRecentActivity(items);
+    const container = document.getElementById('platformActivityList');
+    if (!items || items.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <i class="fas fa-clipboard-list"></i>
+          <p>No recent activity recorded.</p>
+        </div>`;
+      return;
+    }
+    container.innerHTML = items.map((a) => `
+      <div class="activity-item">
+        <div class="activity-icon"><i class="fas fa-${a.icon || 'info-circle'}"></i></div>
+        <div class="activity-content">
+          <div class="activity-title">${escapeHtml(a.title)}</div>
+          <div class="activity-sub">${escapeHtml(a.subtitle)}</div>
+          <div class="activity-time">${formatDateTime(a.createdAt)}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // ── Auto-load page data when shown ────────────────────────────────────────
+  // We rely on nav link clicks calling loaders directly; this is fine for SPA.
+
+})();

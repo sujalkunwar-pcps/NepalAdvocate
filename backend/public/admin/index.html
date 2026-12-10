@@ -3,166 +3,843 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NepalAdvocate Admin Panel</title>
+    <title>NepalAdvocate | Admin Control Panel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <!-- Login Screen -->
+    <!-- ======================== LOGIN SCREEN ======================== -->
     <div id="loginScreen" class="screen active">
-        <div class="login-container">
+        <div class="login-wrapper">
             <div class="login-card">
-                <h1>NepalAdvocate</h1>
-                <h2>Admin Panel</h2>
-                <form id="loginForm">
+                <div class="login-brand">
+                    <div class="brand-icon">
+                        <i class="fas fa-balance-scale"></i>
+                    </div>
+                    <div>
+                        <h1>NepalAdvocate</h1>
+                        <p class="brand-subtitle">Legal Services Platform &mdash; Admin Control Panel</p>
+                    </div>
+                </div>
+                <h2 class="login-title">Welcome back</h2>
+                <p class="login-description">Sign in to manage advocates, users, and platform operations.</p>
+                <form id="loginForm" novalidate>
                     <div class="form-group">
-                        <label for="email">Email</label>
-                        <input type="email" id="email" required>
+                        <label for="email" class="form-label">Email Address</label>
+                        <div class="input-wrapper">
+                            <i class="fas fa-envelope input-icon"></i>
+                            <input type="email" id="email" name="email" placeholder="admin@nepaladvocate.com" required autocomplete="email">
+                        </div>
                     </div>
                     <div class="form-group">
-                        <label for="password">Password</label>
-                        <input type="password" id="password" required>
+                        <label for="password" class="form-label">Password</label>
+                        <div class="input-wrapper">
+                            <i class="fas fa-lock input-icon"></i>
+                            <input type="password" id="password" name="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" required autocomplete="current-password">
+                            <button type="button" id="togglePassword" class="input-toggle" aria-toggle="Show password">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
                     </div>
-                    <button type="submit" class="btn btn-primary">Login</button>
-                    <div id="loginError" class="error-message"></div>
+                    <div class="form-footer">
+                        <label class="remember-me">
+                            <input type="checkbox" id="remember"> <span>Remember me</span>
+                        </label>
+                        <a href="#" class="forgot-link">Forgot password?</a>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-login" id="loginBtn">
+                        <span class="btn-text">Sign in</span>
+                        <span class="btn-loader" style="display:none;">
+                            <i class="fas fa-circle-notch fa-spin"></i>
+                        </span>
+                    </button>
+                    <div id="loginError" class="alert alert-error" role="alert"></div>
                 </form>
+                <div class="login-footer">
+                    <p>&copy; <span id="currentYear"></span> NepalAdvocate. All rights reserved.</p>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- Dashboard Screen -->
+    <!-- ======================== ADMIN DASHBOARD (APP SHELL) ======================== -->
     <div id="dashboardScreen" class="screen">
-        <nav class="navbar">
-            <div class="nav-brand">NepalAdvocate Admin</div>
-            <div class="nav-user">
-                <span id="adminName"></span>
-                <button id="logoutBtn" class="btn btn-secondary">Logout</button>
+        <!-- Top Header -->
+        <header class="topbar" id="topbar">
+            <div class="topbar-left">
+                <button class="btn-icon sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <div class="topbar-brand">
+                    <div class="brand-mark">
+                        <i class="fas fa-balance-scale"></i>
+                    </div>
+                    <div class="brand-text">
+                        <span class="brand-name">NepalAdvocate</span>
+                        <span class="brand-tier">Admin Control Panel</span>
+                    </div>
+                </div>
+            </div>
+            <div class="topbar-center">
+                <div class="search-wrapper">
+                    <i class="fas fa-search search-icon"></i>
+                    <input type="search" id="globalSearch" placeholder="Search users, advocates, cases&hellip;" class="search-input">
+                </div>
+            </div>
+            <div class="topbar-right">
+                <div class="topbar-item topbar-notifications" id="notificationsBtn" aria-label="Notifications">
+                    <i class="fas fa-bell"></i>
+                    <span class="notify-badge" id="notifyBadge">0</span>
+                </div>
+                <div class="topbar-profile" id="topbarProfile">
+                    <div class="profile-avatar" id="profileAvatar">AD</div>
+                    <div class="profile-info">
+                        <span class="profile-name" id="profileName">Administrator</span>
+                        <span class="profile-role" id="profileRole">Super Admin</span>
+                    </div>
+                    <i class="fas fa-chevron-down profile-arrow"></i>
+                </div>
+                <button class="btn btn-primary btn-sm topbar-logout" id="topbarLogout">
+                    <i class="fas fa-sign-out-alt"></i> <span>Logout</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Sidebar Navigation -->
+        <nav class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-brand">
+                    <div class="brand-mark">
+                        <i class="fas fa-balance-scale"></i>
+                    </div>
+                    <span class="brand-name">NepalAdvocate</span>
+                </div>
+                <button class="btn-icon sidebar-close" id="sidebarClose" aria-label="Close sidebar">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="sidebar-overlay" id="sidebarOverlay"></div>
+            <ul class="nav-menu" id="navMenu">
+                <li class="nav-section"><span class="nav-section-label">Main</span></li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link active" data-page="dashboard">
+                        <i class="nav-icon fas fa-th-large"></i>
+                        <span class="nav-title">Dashboard</span>
+                        <span class="nav-arrow"><i class="fas fa-chevron-right"></i></span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="lawyers">
+                        <i class="nav-icon fas fa-user-tie"></i>
+                        <span class="nav-title">Advocates</span>
+                        <span class="nav-badge" id="navBadgeLawyers">0</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="verification-requests">
+                        <i class="nav-icon fas fa-file-check"></i>
+                        <span class="nav-title">Verification Requests</span>
+                        <span class="nav-badge nav-badge--alert" id="navBadgeVerification">0</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="users">
+                        <i class="nav-icon fas fa-users"></i>
+                        <span class="nav-title">User Management</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="appointments">
+                        <i class="nav-icon fas fa-calendar-alt"></i>
+                        <span class="nav-title">Appointments</span>
+                        <span class="nav-badge" id="navBadgeAppointments">0</span>
+                    </a>
+                </li>
+                <li class="nav-section"><span class="nav-section-label">Platform</span></li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="templates">
+                        <i class="nav-icon fas fa-file-alt"></i>
+                        <span class="nav-title">Legal Templates</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="revenue">
+                        <i class="nav-icon fas fa-chart-line"></i>
+                        <span class="nav-title">Revenue &amp; Escrow</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="activity">
+                        <i class="nav-icon fas fa-clock"></i>
+                        <span class="nav-title">Activity Log</span>
+                    </a>
+                </li>
+                <li class="nav-section"><span class="nav-section-label">System</span></li>
+                <li class="nav-item">
+                    <a href="#" class="nav-link" data-page="settings">
+                        <i class="nav-icon fas fa-cog"></i>
+                        <span class="nav-title">Settings</span>
+                    </a>
+                </li>
+            </ul>
+            <div class="sidebar-footer">
+                <div class="sidebar-version">v2.0.0 &bull; Professional</div>
+                <button class="btn btn-link btn-block sidebar-logout" id="sidebarLogout">
+                    <i class="fas fa-sign-out-alt"></i> Sign Out
+                </button>
             </div>
         </nav>
 
-        <div class="container">
-            <div class="sidebar">
-                <ul class="nav-menu">
-                    <li><a href="#" data-page="dashboard" class="nav-link active">Dashboard</a></li>
-                    <li><a href="#" data-page="verification-requests" class="nav-link">Verification Requests</a></li>
-                    <li><a href="#" data-page="lawyers" class="nav-link">All Lawyers</a></li>
-                    <li><a href="#" data-page="users" class="nav-link">Manage Users</a></li>
-                    <li><a href="#" data-page="stats" class="nav-link">Statistics</a></li>
-                </ul>
+        <!-- Main Content -->
+        <main class="main-content" id="mainContent">
+            <div class="page-header">
+                <h1 class="page-title" id="pageTitle">Dashboard</h1>
+                <p class="page-subtitle" id="pageSubtitle">Overview of platform health and key metrics.</p>
+                <div class="page-actions">
+                    <button class="btn btn-secondary btn-sm" id="refreshPageBtn" aria-label="Refresh page">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                </div>
             </div>
 
-            <div class="main-content">
+            <!-- Dynamic pages injected below -->
+            <div id="pagesContainer">
                 <!-- Dashboard Page -->
-                <div id="dashboardPage" class="page active">
-                    <h1>Dashboard</h1>
-                    <div class="stats-grid">
-                        <div class="stat-card">
-                            <h3>Total Users</h3>
-                            <p id="totalUsers">-</p>
+                <section class="page" id="dashboardPage" data-page="dashboard">
+                    <div class="stat-row">
+                        <div class="stat-card stat-card--primary">
+                            <div class="stat-body">
+                                <span class="stat-label">Total Users</span>
+                                <span class="stat-value" id="statTotalUsers">0</span>
+                                <span class="stat-trend stat-trend--up" id="trendTotalUsers"><i class="fas fa-arrow-up"></i> +12%</span>
+                            </div>
+                            <div class="stat-icon">
+                                <i class="fas fa-users"></i>
+                            </div>
                         </div>
-                        <div class="stat-card">
-                            <h3>Lawyers</h3>
-                            <p id="totalLawyers">-</p>
+                        <div class="stat-card stat-card--success">
+                            <div class="stat-body">
+                                <span class="stat-label">Verified Advocates</span>
+                                <span class="stat-value" id="statVerifiedLawyers">0</span>
+                                <span class="stat-trend stat-trend--up" id="trendVerifiedLawyers"><i class="fas fa-arrow-up"></i> +8%</span>
+                            </div>
+                            <div class="stat-icon">
+                                <i class="fas fa-user-check"></i>
+                            </div>
                         </div>
-                        <div class="stat-card">
-                            <h3>Clients</h3>
-                            <p id="totalClients">-</p>
+                        <div class="stat-card stat-card--info">
+                            <div class="stat-body">
+                                <span class="stat-label">Total Appointments</span>
+                                <span class="stat-value" id="statTotalAppointments">0</span>
+                                <span class="stat-trend stat-trend--neutral" id="trendTotalAppointments"><i class="fas fa-minus"></i> Steady</span>
+                            </div>
+                            <div class="stat-icon">
+                                <i class="fas fa-calendar-check"></i>
+                            </div>
                         </div>
-                        <div class="stat-card">
-                            <h3>Pending Verifications</h3>
-                            <p id="pendingVerifications">-</p>
+                        <div class="stat-card stat-card--warning">
+                            <div class="stat-body">
+                                <span class="stat-label">Pending Verifications</span>
+                                <span class="stat-value" id="statPendingVerifications">0</span>
+                                <span class="stat-trend stat-trend--down" id="trendPendingVerifications"><i class="fas fa-arrow-down"></i> Needs review</span>
+                            </div>
+                            <div class="stat-icon">
+                                <i class="fas fa-clock"></i>
+                            </div>
+                        </div>
+                        <div class="stat-card stat-card--danger">
+                            <div class="stat-body">
+                                <span class="stat-label">Dispute Cases</span>
+                                <span class="stat-value" id="statDisputeCases">0</span>
+                                <span class="stat-trend stat-trend--down" id="trendDisputeCases"><i class="fas fa-arrow-down"></i> Open</span>
+                            </div>
+                            <div class="stat-icon">
+                                <i class="fas fa-gavel"></i>
+                            </div>
+                        </div>
+                        <div class="stat-card stat-card--secondary">
+                            <div class="stat-body">
+                                <span class="stat-label">Platform Revenue</span>
+                                <span class="stat-value" id="statRevenue">Rs. 0</span>
+                                <span class="stat-trend stat-trend--up" id="trendRevenue"><i class="fas fa-arrow-up"></i> +24%</span>
+                            </div>
+                            <div class="stat-icon">
+                                <i class="fas fa-rupee-sign"></i>
+                            </div>
                         </div>
                     </div>
-                </div>
+
+                    <div class="grid grid--2">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2 class="card-title">Platform Health</h2>
+                                <div class="card-actions">
+                                    <button class="btn btn-sm btn-outline" id="healthRefresh"><i class="fas fa-sync-alt"></i></button>
+                                </div>
+                            </div>
+                            <div class="card-body" id="healthBody">
+                                <div class="empty-state small">
+                                    <i class="fas fa-info-circle"></i>
+                                    <p>Loading platform health metrics&hellip;</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h2 class="card-title">Quick Actions</h2>
+                            </div>
+                            <div class="card-body">
+                                <div class="quick-actions">
+                                    <a href="#" class="quick-action" data-page="verification-requests">
+                                        <i class="fas fa-file-check quick-icon"></i>
+                                        <span>Review Verification Requests</span>
+                                    </a>
+                                    <a href="#" class="quick-action" data-page="users">
+                                        <i class="fas fa-users quick-icon"></i>
+                                        <span>Manage Platform Users</span>
+                                    </a>
+                                    <a href="#" class="quick-action" data-page="lawyers">
+                                        <i class="fas fa-user-tie quick-icon"></i>
+                                        <span>Verify New Advocates</span>
+                                    </a>
+                                    <a href="#" class="quick-action" data-page="templates">
+                                        <i class="fas fa-file-alt quick-icon"></i>
+                                        <span>Upload Legal Templates</span>
+                                    </a>
+                                    <a href="#" class="quick-action" data-page="revenue">
+                                        <i class="fas fa-chart-line quick-icon"></i>
+                                        <span>View Revenue Report</span>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2 class="card-title">Recent Activity</h2>
+                        </div>
+                        <div class="card-body">
+                            <div class="activity-list" id="recentActivityList">
+                                <div class="empty-state">
+                                    <i class="fas fa-clipboard-list"></i>
+                                    <p>No recent activity recorded.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Advocates Page -->
+                <section class="page" id="lawyersPage" data-page="lawyers">
+                    <div class="page-toolbar">
+                        <div class="search-box">
+                            <i class="fas fa-search"></i>
+                            <input type="search" id="lawyerSearch" placeholder="Search advocate name, bar number, email&hellip;">
+                        </div>
+                        <div class="toolbar-actions">
+                            <select class="form-select" id="lawyerStatusFilter">
+                                <option value="all">All Advocates</option>
+                                <option value="verified">Verified Only</option>
+                                <option value="unverified">Unverified Only</option>
+                            </select>
+                            <button class="btn btn-secondary btn-sm" id="refreshLawyersBtn">
+                                <i class="fas fa-sync-alt"></i> Refresh
+                            </button>
+                        </div>
+                    </div>
+                    <div id="lawyersContainer">
+                        <div class="empty-state">
+                            <i class="fas fa-user-tie"></i>
+                            <p>Loading advocates&hellip;</p>
+                        </div>
+                    </div>
+                </section>
 
                 <!-- Verification Requests Page -->
-                <div id="verificationRequestsPage" class="page">
-                    <div class="page-header">
-                        <h1>Verification Requests</h1>
-                        <button id="refreshRequestsBtn" class="btn btn-secondary">Refresh</button>
+                <section class="page" id="verificationRequestsPage" data-page="verification-requests">
+                    <div class="page-toolbar">
+                        <div class="search-box">
+                            <i class="fas fa-search"></i>
+                            <input type="search" id="requestSearch" placeholder="Search lawyer name or email&hellip;">
+                        </div>
+                        <div class="toolbar-actions">
+                            <select class="form-select" id="requestStatusFilter">
+                                <option value="">All Requests</option>
+                                <option value="PENDING">Pending</option>
+                                <option value="APPROVED">Approved</option>
+                                <option value="REJECTED">Rejected</option>
+                            </select>
+                            <button class="btn btn-secondary btn-sm" id="refreshRequestsBtn">
+                                <i class="fas fa-sync-alt"></i> Refresh
+                            </button>
+                        </div>
                     </div>
-                    <div class="filter-bar">
-                        <select id="requestStatusFilter">
-                            <option value="">All Requests</option>
-                            <option value="PENDING">Pending</option>
-                            <option value="APPROVED">Approved</option>
-                            <option value="REJECTED">Rejected</option>
-                        </select>
+                    <div id="verificationRequestsContainer">
+                        <div class="empty-state">
+                            <i class="fas fa-file-check"></i>
+                            <p>Loading verification requests&hellip;</p>
+                        </div>
                     </div>
-                    <div id="verificationRequestsList" class="list-container"></div>
-                </div>
+                </section>
 
-                <!-- Verify Lawyers Page -->
-                <div id="lawyersPage" class="page">
-                    <div class="page-header">
-                        <h1>All Lawyers</h1>
-                        <button id="refreshLawyersBtn" class="btn btn-secondary">Refresh</button>
+                <!-- Users Page -->
+                <section class="page" id="usersPage" data-page="users">
+                    <div class="page-toolbar">
+                        <div class="search-box">
+                            <i class="fas fa-search"></i>
+                            <input type="search" id="userSearch" placeholder="Search user name or email&hellip;">
+                        </div>
+                        <div class="toolbar-actions">
+                            <select class="form-select" id="userRoleFilter">
+                                <option value="">All Roles</option>
+                                <option value="CLIENT">Clients</option>
+                                <option value="LAWYER">Advocates</option>
+                                <option value="ADMIN">Administrators</option>
+                            </select>
+                            <button class="btn btn-secondary btn-sm" id="refreshUsersBtn">
+                                <i class="fas fa-sync-alt"></i> Refresh
+                            </button>
+                        </div>
                     </div>
-                    <div class="filter-bar">
-                        <label>
-                            <input type="checkbox" id="showOnlyUnverified"> Show only unverified
-                        </label>
+                    <div id="usersContainer">
+                        <div class="empty-state">
+                            <i class="fas fa-users"></i>
+                            <p>Loading users&hellip;</p>
+                        </div>
                     </div>
-                    <div id="lawyersList" class="list-container"></div>
-                </div>
+                </section>
 
-                <!-- Manage Users Page -->
-                <div id="usersPage" class="page">
-                    <div class="page-header">
-                        <h1>Manage Users</h1>
-                        <button id="refreshUsersBtn" class="btn btn-secondary">Refresh</button>
+                <!-- Appointments Page -->
+                <section class="page" id="appointmentsPage" data-page="appointments">
+                    <div class="page-toolbar">
+                        <div class="search-box">
+                            <i class="fas fa-search"></i>
+                            <input type="search" id="appointmentSearch" placeholder="Search client or advocate name&hellip;">
+                        </div>
+                        <div class="toolbar-actions">
+                            <select class="form-select" id="appointmentStatusFilter">
+                                <option value="all">All Statuses</option>
+                                <option value="PENDING">Pending</option>
+                                <option value="CONFIRMED">Confirmed</option>
+                                <option value="COMPLETED">Completed</option>
+                                <option value="CANCELLED">Cancelled</option>
+                                <option value="REJECTED">Rejected</option>
+                            </select>
+                            <button class="btn btn-secondary btn-sm" id="refreshAppointmentsBtn">
+                                <i class="fas fa-sync-alt"></i> Refresh
+                            </button>
+                        </div>
                     </div>
-                    <div class="filter-bar">
-                        <select id="userRoleFilter">
-                            <option value="">All Roles</option>
-                            <option value="CLIENT">Clients</option>
-                            <option value="LAWYER">Lawyers</option>
-                            <option value="ADMIN">Admins</option>
-                        </select>
+                    <div id="appointmentsContainer">
+                        <div class="empty-state">
+                            <i class="fas fa-calendar-alt"></i>
+                            <p>Loading appointments&hellip;</p>
+                        </div>
                     </div>
-                    <div id="usersList" class="list-container"></div>
-                </div>
+                </section>
 
-                <!-- Statistics Page -->
-                <div id="statsPage" class="page">
-                    <h1>Platform Statistics</h1>
-                    <div id="statsContent">
-                        <div class="stats-grid">
-                            <div class="stat-card">
-                                <h3>Total Users (Excluding Admins)</h3>
-                                <p id="statsTotalUsers">-</p>
+                <!-- Templates Page -->
+                <section class="page" id="templatesPage" data-page="templates">
+                    <div class="page-toolbar">
+                        <h2 class="page-toolbar-title">Official Legal Templates</h2>
+                        <div class="toolbar-actions">
+                            <button class="btn btn-secondary btn-sm" id="refreshTemplatesBtn">
+                                <i class="fas fa-sync-alt"></i> Refresh
+                            </button>
+                            <button class="btn btn-primary btn-sm" id="openUploadTemplateModal">
+                                <i class="fas fa-upload"></i> Upload Template
+                            </button>
+                        </div>
+                    </div>
+                    <div id="templatesContainer">
+                        <div class="empty-state">
+                            <i class="fas fa-file-alt"></i>
+                            <p>Loading templates&hellip;</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Revenue Page -->
+                <section class="page" id="revenuePage" data-page="revenue">
+                    <div class="stat-row">
+                        <div class="stat-card stat-card--info">
+                            <div class="stat-body">
+                                <span class="stat-label">Total Revenue Collected</span>
+                                <span class="stat-value" id="revTotalCollected">Rs. 0</span>
                             </div>
-                            <div class="stat-card">
-                                <h3>Total Lawyers</h3>
-                                <p id="statsTotalLawyers">-</p>
+                            <div class="stat-icon">
+                                <i class="fas fa-rupee-sign"></i>
                             </div>
-                            <div class="stat-card">
-                                <h3>Total Clients</h3>
-                                <p id="statsTotalClients">-</p>
+                        </div>
+                        <div class="stat-card stat-card--success">
+                            <div class="stat-body">
+                                <span class="stat-label">Advocate Payouts</span>
+                                <span class="stat-value" id="revTotalPayouts">Rs. 0</span>
                             </div>
-                            <div class="stat-card">
-                                <h3>Pending Verifications</h3>
-                                <p id="statsPendingVerifications">-</p>
+                            <div class="stat-icon">
+                                <i class="fas fa-hand-holding-usd"></i>
                             </div>
-                            <div class="stat-card">
-                                <h3>Total Appointments</h3>
-                                <p id="statsTotalAppointments">-</p>
+                        </div>
+                        <div class="stat-card stat-card--warning">
+                            <div class="stat-body">
+                                <span class="stat-label">Pending Payouts</span>
+                                <span class="stat-value" id="revPendingPayouts">Rs. 0</span>
                             </div>
-                            <div class="stat-card">
-                                <h3>Total Templates</h3>
-                                <p id="statsTotalTemplates">-</p>
+                            <div class="stat-icon">
+                                <i class="fas fa-clock"></i>
                             </div>
-                            <div class="stat-card">
-                                <h3>Total Documents</h3>
-                                <p id="statsTotalDocuments">-</p>
+                        </div>
+                        <div class="stat-card stat-card--danger">
+                            <div class="stat-body">
+                                <span class="stat-label">Refunded</span>
+                                <span class="stat-value" id="revTotalRefunded">Rs. 0</span>
+                            </div>
+                            <div class="stat-icon">
+                                <i class="fas fa-undo"></i>
                             </div>
                         </div>
                     </div>
+                    <div class="card">
+                        <div class="card-header">
+                            <h2 class="card-title">Monthly Revenue Trend</h2>
+                        </div>
+                        <div class="card-body" id="revenueChartBody">
+                            <div class="empty-state small">
+                                <i class="fas fa-chart-line"></i>
+                                <p>No revenue data available.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="grid grid--2">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2 class="card-title">Escrow Summary</h2>
+                            </div>
+                            <div class="card-body">
+                                <div class="meta-list">
+                                    <div class="meta-item">
+                                        <span class="meta-label">Total Collected</span>
+                                        <span class="meta-value" id="escrowTotalCollected">Rs. 0</span>
+                                    </div>
+                                    <div class="meta-item">
+                                        <span class="meta-label">Released to Advocates</span>
+                                        <span class="meta-value" id="escrowTotalReleased">Rs. 0</span>
+                                    </div>
+                                    <div class="meta-item">
+                                        <span class="meta-label">Currently Held</span>
+                                        <span class="meta-value" id="escrowTotalHeld">Rs. 0</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Activity Page -->
+                <section class="page" id="activityPage" data-page="activity">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2 class="card-title">Recent Platform Activity</h2>
+                        </div>
+                        <div class="card-body">
+                            <div class="activity-list" id="platformActivityList">
+                                <div class="empty-state">
+                                    <i class="fas fa-clipboard-list"></i>
+                                    <p>Loading activity log&hellip;</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Settings Page -->
+                <section class="page" id="settingsPage" data-page="settings">
+                    <div class="grid grid--2">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2 class="card-title">Admin Profile</h2>
+                            </div>
+                            <div class="card-body">
+                                <div class="profile-card">
+                                    <div class="profile-avatar-large" id="settingsAvatar">AD</div>
+                                    <div class="profile-details">
+                                        <div class="detail-row">
+                                            <span class="detail-label">Name</span>
+                                            <span class="detail-value" id="settingsName">Administrator</span>
+                                        </div>
+                                        <div class="detail-row">
+                                            <span class="detail-label">Email</span>
+                                            <span class="detail-value" id="settingsEmail">admin@nepaladvocate.com</span>
+                                        </div>
+                                        <div class="detail-row">
+                                            <span class="detail-label">Role</span>
+                                            <span class="detail-value badge badge--primary">Super Admin</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h2 class="card-title">System Information</h2>
+                            </div>
+                            <div class="card-body">
+                                <div class="meta-list">
+                                    <div class="meta-item">
+                                        <span class="meta-label">Platform</span>
+                                        <span class="meta-value">NepalAdvocate Legal Services</span>
+                                    </div>
+                                    <div class="meta-item">
+                                        <span class="meta-label">Admin Panel Version</span>
+                                        <span class="meta-value">2.0.0 Professional</span>
+                                    </div>
+                                    <div class="meta-item">
+                                        <span class="meta-label">Last Login</span>
+                                        <span class="meta-value" id="settingsLastLogin">Just now</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header">
+                            <h2 class="card-title">Change Admin Password</h2>
+                        </div>
+                        <div class="card-body">
+                            <form id="changePasswordForm" novalidate>
+                                <div class="form-group">
+                                    <label class="form-label">Current Password</label>
+                                    <input type="password" id="currentPassword" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" required autocomplete="current-password">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">New Password</label>
+                                    <input type="password" id="newPassword" placeholder="At least 6 characters" required minlength="6" autocomplete="new-password">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Confirm New Password</label>
+                                    <input type="password" id="confirmPassword" placeholder="Re-enter new password" required minlength="6" autocomplete="new-password">
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-block" id="changePasswordBtn">
+                                    <span class="btn-text">Update Password</span>
+                                    <span class="btn-loader" style="display:none;">
+                                        <i class="fas fa-circle-notch fa-spin"></i>
+                                    </span>
+                                </button>
+                                <div id="passwordError" class="alert alert-error" role="alert"></div>
+                                <div id="passwordSuccess" class="alert alert-success" role="alert"></div>
+                            </form>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- ======================== MODALS ======================== -->
+    <!-- Verify Lawyer Modal -->
+    <div class="modal-backdrop" id="verifyLawyerModalBackdrop" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">Verify Advocate</h3>
+                <button class="btn-icon modal-close" id="closeVerifyLawyerModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="verify-info">
+                    <div class="verify-avatar" id="verifyAvatar">A</div>
+                    <div class="verify-details">
+                        <div class="verify-name" id="verifyName">Advocate Name</div>
+                        <div class="verify-email" id="verifyEmail">email@example.com</div>
+                        <div class="verify-bar" id="verifyBar">Bar License: &mdash;</div>
+                        <div class="verify-experience" id="verifyExperience">Experience: &mdash;</div>
+                    </div>
                 </div>
+                <div class="form-group">
+                    <label class="form-label">Set Hourly Rate (Rs.)</label>
+                    <input type="number" id="verifyHourlyRate" placeholder="0.00" min="0" step="0.01" required>
+                    <p class="form-helper">This rate will be applied once the advocate is verified.</p>
+                </div>
+                <div class="verify-warning">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <span>Verifying will link the advocate&rsquo;s account to their verified professional profile and make them visible to clients.</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="cancelVerifyLawyer">Cancel</button>
+                <button class="btn btn-success" id="confirmVerifyLawyer">
+                    <span class="btn-text">Verify &amp; Approve</span>
+                    <span class="btn-loader" style="display:none;">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                    </span>
+                </button>
             </div>
         </div>
     </div>
+
+    <!-- Reject Request Modal -->
+    <div class="modal-backdrop" id="rejectRequestModalBackdrop" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">Reject Verification Request</h3>
+                <button class="btn-icon modal-close" id="closeRejectRequestModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="verify-info">
+                    <div class="verify-details">
+                        <div class="verify-name" id="rejectName">Advocate Name</div>
+                        <div class="verify-email" id="rejectEmail">email@example.com</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Rejection Reason</label>
+                    <textarea id="rejectReason" rows="4" placeholder="Explain why this request is being rejected&hellip;"></textarea>
+                    <p class="form-helper">The advocate will be notified of this reason.</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="cancelRejectRequest">Cancel</button>
+                <button class="btn btn-danger" id="confirmRejectRequest">
+                    <span class="btn-text">Reject Request</span>
+                    <span class="btn-loader" style="display:none;">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                    </span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit User Modal -->
+    <div class="modal-backdrop" id="editUserModalBackdrop" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">Edit User Details</h3>
+                <button class="btn-icon modal-close" id="closeEditUserModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="modal-body">
+                <form id="editUserForm" novalidate>
+                    <input type="hidden" id="editUserId">
+                    <div class="form-group">
+                        <label class="form-label">Full Name</label>
+                        <input type="text" id="editUserName" placeholder="First Last" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Email Address</label>
+                        <input type="email" id="editUserEmail" placeholder="user@example.com" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Phone Number</label>
+                        <input type="tel" id="editUserPhone" placeholder="+977 98xxxxxxxx">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Role</label>
+                        <select class="form-select" id="editUserRole">
+                            <option value="CLIENT">Client</option>
+                            <option value="LAWYER">Advocate</option>
+                            <option value="ADMIN">Administrator</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Account Status</label>
+                        <select class="form-select" id="editUserStatus">
+                            <option value="true">Active</option>
+                            <option value="false">Suspended</option>
+                        </select>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="cancelEditUser">Cancel</button>
+                <button class="btn btn-primary" id="confirmEditUser">
+                    <span class="btn-text">Save Changes</span>
+                    <span class="btn-loader" style="display:none;">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                    </span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Change User Password Modal -->
+    <div class="modal-backdrop" id="changeUserPasswordModalBackdrop" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">Reset User Password</h3>
+                <button class="btn-icon modal-close" id="closeChangeUserPasswordModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="modal-body">
+                <form id="changeUserPasswordForm" novalidate>
+                    <input type="hidden" id="changeUserPasswordUserId">
+                    <div class="form-group">
+                        <label class="form-label">New Password</label>
+                        <input type="password" id="newUserPassword" placeholder="At least 6 characters" required minlength="6">
+                        <p class="form-helper">A temporary password will be set for the user.</p>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="cancelChangeUserPassword">Cancel</button>
+                <button class="btn btn-primary" id="confirmChangeUserPassword">
+                    <span class="btn-text">Set Password</span>
+                    <span class="btn-loader" style="display:none;">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                    </span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Upload Template Modal -->
+    <div class="modal-backdrop" id="uploadTemplateModalBackdrop" style="display:none;">
+        <div class="modal modal--large">
+            <div class="modal-header">
+                <h3 class="modal-title">Upload Official Legal Template</h3>
+                <button class="btn-icon modal-close" id="closeUploadTemplateModal"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="modal-body">
+                <form id="uploadTemplateForm" novalidate>
+                    <div class="form-group">
+                        <label class="form-label">Template Title (English)</label>
+                        <input type="text" id="tplTitle" placeholder="e.g., Tenancy Lease Agreement" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Template Title (Nepali)</label>
+                        <input type="text" id="tplTitleNe" placeholder="e.g., घर बहाल सम्झौता पत्र">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Category</label>
+                        <select class="form-select" id="tplCategory">
+                            <option value="Contracts">Contracts</option>
+                            <option value="Petitions">Petitions</option>
+                            <option value="Agreements">Agreements</option>
+                            <option value="Notices">Notices</option>
+                            <option value="Affidavits">Affidavits</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Legal Context / Citation</label>
+                        <textarea id="tplSnippet" rows="4" placeholder="e.g. Muluki Civil Code 2074 Chapter 9"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" id="cancelUploadTemplate">Cancel</button>
+                <button class="btn btn-primary" id="confirmUploadTemplate">
+                    <span class="btn-text">Publish Template</span>
+                    <span class="btn-loader" style="display:none;">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                    </span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================== TOAST ======================== -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
     <script src="app.js"></script>
 </body>
 </html>
-

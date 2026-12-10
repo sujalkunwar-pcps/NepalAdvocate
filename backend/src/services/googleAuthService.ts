@@ -41,32 +41,11 @@ export class GoogleAuthService {
           };
         }
       } catch (err: any) {
-        // Audience mismatch or client id not yet configured in Google Cloud
+        // Audience mismatch or client id not yet configured in Google Cloud — do not fall back to
+        // decoding an unverified JWT payload; that would accept forged tokens.
       }
 
-      // 2. Decode JWT if standard format (e.g. during development with placeholder client ID)
-      try {
-        const parts = tokenOrPayload.split('.');
-        if (parts.length === 3) {
-          const payloadBase64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-          const decodedJson = Buffer.from(payloadBase64, 'base64').toString('utf-8');
-          const data = JSON.parse(decodedJson);
-          if (data.email || data.sub) {
-            return {
-              googleId: data.sub || `g_${Date.now()}`,
-              email: (data.email || 'user@gmail.com').toLowerCase(),
-              firstName: data.given_name || (data.name ? data.name.split(' ')[0] : 'Google'),
-              lastName: data.family_name || (data.name ? data.name.split(' ').slice(1).join(' ') : 'User'),
-              picture: data.picture || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=400',
-              emailVerified: data.email_verified ?? true,
-            };
-          }
-        }
-      } catch (e) {
-        // Not a JWT
-      }
-
-      // 3. If token is an access_token (fetch from Google userinfo API)
+      // If token is an access_token (fetch from Google userinfo API)
       try {
         const response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
           headers: { Authorization: `Bearer ${tokenOrPayload}` },
@@ -98,7 +77,12 @@ export class GoogleAuthService {
           email: tokenOrPayload.email.toLowerCase(),
           firstName: tokenOrPayload.firstName || tokenOrPayload.given_name || nameParts[0] || 'Google',
           lastName: tokenOrPayload.lastName || tokenOrPayload.family_name || nameParts.slice(1).join(' ') || 'User',
-          picture: tokenOrPayload.picture || tokenOrPayload.photoUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=400',
+          picture:
+            (tokenOrPayload.picture && !tokenOrPayload.picture.includes('unsplash.com'))
+              ? tokenOrPayload.picture
+              : (tokenOrPayload.photoUrl && !tokenOrPayload.photoUrl.includes('unsplash.com'))
+              ? tokenOrPayload.photoUrl
+              : `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=1E3A8A&color=ffffff&size=256&bold=true`,
           emailVerified: true,
         };
       }
