@@ -4,6 +4,18 @@ import { config } from '../config';
 import { db } from '../models/db';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 
+const MAX_QUESTION_LENGTH = 8000;
+
+function resolveConversationId(req: AuthenticatedRequest, rawConvId: unknown): string | undefined {
+  if (typeof rawConvId === 'string' && rawConvId.trim()) {
+    return rawConvId.trim();
+  }
+  if (req.user?.id) {
+    return `user_${req.user.id}`;
+  }
+  return undefined;
+}
+
 export const askLegalAi = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const rawQuestion = req.body.question || req.body.query;
@@ -17,14 +29,17 @@ export const askLegalAi = async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const question = rawQuestion.trim();
-    const effectiveConvId =
-      typeof conversationId === 'string' && conversationId.trim()
-        ? conversationId.trim()
-        : req.user?.id
-        ? `user_${req.user.id}`
-        : undefined;
+    if (question.length > MAX_QUESTION_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Question exceeds maximum length of ${MAX_QUESTION_LENGTH} characters.`,
+      });
+    }
 
-    const aiResult = await SujalAiService.query(question, language || 'auto', effectiveConvId);
+    const effectiveLang = typeof language === 'string' && language.trim() ? language.trim() : 'auto';
+    const effectiveConvId = resolveConversationId(req, conversationId);
+
+    const aiResult = await SujalAiService.query(question, effectiveLang, effectiveConvId);
 
     // Persist query log for audits
     const logEntry = {
@@ -85,6 +100,17 @@ export const streamLegalAi = async (req: AuthenticatedRequest, res: Response) =>
       });
     }
 
+    const question = rawQuestion.trim();
+    if (question.length > MAX_QUESTION_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Question exceeds maximum length of ${MAX_QUESTION_LENGTH} characters.`,
+      });
+    }
+
+    const effectiveLang = typeof language === 'string' && language.trim() ? language.trim() : 'auto';
+    const effectiveConvId = resolveConversationId(req, conversationId);
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -92,15 +118,20 @@ export const streamLegalAi = async (req: AuthenticatedRequest, res: Response) =>
     const pythonUrl = config.ollama.pythonEngineUrl;
     if (pythonUrl) {
       try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
         const upstream = await fetch(`${pythonUrl}/api/v1/query/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
-            question: rawQuestion.trim(),
-            language: language || 'auto',
-            conversation_id: conversationId || null,
+            question,
+            language: effectiveLang,
+            conversation_id: effectiveConvId || null,
           }),
         });
+        clearTimeout(timeoutId);
+
         if (upstream.ok && upstream.body) {
           const reader = upstream.body.getReader();
           const decoder = new TextDecoder();
@@ -114,20 +145,52 @@ export const streamLegalAi = async (req: AuthenticatedRequest, res: Response) =>
       } catch {}
     }
 
-    const aiResult = await SujalAiService.query(rawQuestion.trim(), language || 'auto', conversationId);
+    const aiResult = await SujalAiService.query(question, effectiveLang, effectiveConvId);
+    db.logAiQuery({
+      id: `ai_${Date.now()}`,
+      userId: req.user?.id,
+      question,
+      response: aiResult.answer,
+      citations: aiResult.citations,
+      confidenceScore: aiResult.confidenceScore,
+      category: aiResult.category,
+      timestamp: new Date().toISOString(),
+    });
+
     res.write(`data: ${JSON.stringify({ type: 'token', content: aiResult.answer })}\n\n`);
-    res.write(`data: ${JSON.stringify({ type: 'done', citations: aiResult.citations, category: aiResult.category, disclaimer: aiResult.disclaimer })}\n\n`);
+    res.write(
+      `data: ${JSON.stringify({
+        type: 'done',
+        citations: aiResult.citations,
+        category: aiResult.category,
+        disclaimer: aiResult.disclaimer,
+        confidenceScore: aiResult.confidenceScore,
+        modelUsed: aiResult.modelUsed,
+        languageMode: aiResult.languageMode,
+        legalDomains: aiResult.legalDomains,
+        isMultiDomain: aiResult.isMultiDomain,
+        verificationPassed: aiResult.verificationPassed,
+        missingFacts: aiResult.missingFacts,
+        conversationId: effectiveConvId,
+      })}\n\n`
+    );
     return res.end();
   } catch (error: any) {
+    if (!res.headersSent) {
+      return res.status(500).json({
+        success: false,
+        message: error.message || 'Streaming error',
+      });
+    }
     res.write(`data: ${JSON.stringify({ type: 'error', message: error.message || 'Streaming error' })}\n\n`);
     return res.end();
   }
 };
 
 export const resetLegalAiSession = async (req: AuthenticatedRequest, res: Response) => {
-  const { conversationId } = req.body;
-  if (conversationId && typeof conversationId === 'string') {
-    await SujalAiService.resetSession(conversationId.trim());
+  const effectiveConvId = resolveConversationId(req, req.body?.conversationId);
+  if (effectiveConvId) {
+    await SujalAiService.resetSession(effectiveConvId);
   }
-  return res.json({ success: true });
+  return res.json({ success: true, conversationId: effectiveConvId });
 };
