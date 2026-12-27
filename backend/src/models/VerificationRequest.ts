@@ -31,7 +31,8 @@ export const verificationStore = {
 
   findByLawyerId(lawyerId: string): VerificationRequestRecord | undefined {
     const requests = db.findVerificationRequestsByLawyerId(lawyerId);
-    return requests[0];
+    if (requests.length === 0) return undefined;
+    return requests[requests.length - 1];
   },
 
   findAll(): VerificationRequestRecord[] {

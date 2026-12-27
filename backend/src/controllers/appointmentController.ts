@@ -21,6 +21,11 @@ export const createAppointment = async (req: AuthenticatedRequest, res: Response
       });
     }
 
+    const allowedPaymentMethods = ['KHALTI', 'ESEWA', 'CASH'] as const;
+    const validPaymentMethod = allowedPaymentMethods.includes(paymentMethod)
+      ? paymentMethod
+      : 'ESEWA';
+
     const client = req.user!;
     const calculatedUpto = uptoDate || date || 'Nov 25, 2026';
     const newAppointment: AppointmentRecord = {
@@ -40,7 +45,7 @@ export const createAppointment = async (req: AuthenticatedRequest, res: Response
       status: 'PENDING',
       fee: lawyer.hourlyRate,
       notes: notes || 'Legal consultation session',
-      paymentMethod: (paymentMethod as any) || 'ESEWA',
+      paymentMethod: validPaymentMethod,
       paymentStatus: 'PAID',
       createdAt: new Date().toISOString(),
     };
@@ -89,62 +94,79 @@ export const updateAppointmentStatus = async (req: AuthenticatedRequest, res: Re
       });
     }
 
-    // Only lawyer can confirm/reject; client can cancel
-    const isLawyer = req.user?.role === 'LAWYER' || req.user?.role === 'ADMIN';
-    const isClient = req.user?.role === 'CLIENT' && apt.clientId === req.user.id;
+    const user = req.user!;
+    const lawyerProfile = user.role === 'LAWYER' ? db.findLawyerByUserId(user.id) : undefined;
+    const isAdmin = user.role === 'ADMIN';
+    const isAssignedLawyer =
+      user.role === 'LAWYER' &&
+      (apt.lawyerId === user.id ||
+        (lawyerProfile && apt.lawyerId === lawyerProfile.id) ||
+        (apt.lawyerEmail && apt.lawyerEmail.toLowerCase() === user.email.toLowerCase()));
+    const isOwnerClient = apt.clientId === user.id;
 
-    if (status === 'CONFIRMED' && !isLawyer) {
+    if (!isAdmin && !isAssignedLawyer && !isOwnerClient) {
       return res.status(403).json({
         success: false,
-        message: 'Only lawyers can confirm consultations.',
+        message: 'You do not have permission to modify this appointment.',
       });
     }
 
-    if (status === 'REJECTED' && !isLawyer) {
+    const canActAsLawyer = isAdmin || isAssignedLawyer;
+
+    if (status === 'CONFIRMED' && !canActAsLawyer) {
       return res.status(403).json({
         success: false,
-        message: 'Only lawyers can reject consultations.',
+        message: 'Only the assigned lawyer can confirm consultations.',
       });
     }
 
-    if (status === 'CANCELLED' && !isClient) {
+    if (status === 'REJECTED' && !canActAsLawyer) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the assigned lawyer can reject consultations.',
+      });
+    }
+
+    if (status === 'CANCELLED' && !isOwnerClient && !isAdmin) {
       return res.status(403).json({
         success: false,
         message: 'Only the client who owns this appointment can cancel it.',
       });
     }
 
-    // State-transition validation
-    const currentStatus = apt.status;
-    const allowedTransitions: Record<string, string[]> = {
-      PENDING: ['CONFIRMED', 'REJECTED', 'CANCELLED'],
-      UPCOMING: ['CONFIRMED', 'REJECTED', 'CANCELLED'],
-      CONFIRMED: ['COMPLETED', 'CANCELLED'],
-      COMPLETED: [],
-      CANCELLED: [],
-      REJECTED: [],
-    };
-
-    const allowed = allowedTransitions[currentStatus] || [];
-    if (!allowed.includes(status)) {
-      return res.status(409).json({
+    if (status === 'COMPLETED' && !canActAsLawyer) {
+      return res.status(403).json({
         success: false,
-        message: `Cannot transition appointment from '${currentStatus}' to '${status}'.`,
+        message: 'Only the assigned lawyer can complete consultations.',
       });
     }
 
-    if (status === 'COMPLETED' && !isLawyer) {
+    if (status === 'UPCOMING' && !canActAsLawyer) {
       return res.status(403).json({
         success: false,
-        message: 'Only lawyers can complete consultations.',
+        message: 'Only the assigned lawyer can mark consultations as upcoming.',
       });
     }
 
-    if (status === 'UPCOMING' && !isLawyer) {
-      return res.status(403).json({
-        success: false,
-        message: 'Only lawyers can mark consultations as upcoming.',
-      });
+    // State-transition validation when status is provided
+    if (status !== undefined) {
+      const currentStatus = apt.status;
+      const allowedTransitions: Record<string, string[]> = {
+        PENDING: ['CONFIRMED', 'REJECTED', 'CANCELLED'],
+        UPCOMING: ['CONFIRMED', 'REJECTED', 'CANCELLED'],
+        CONFIRMED: ['COMPLETED', 'CANCELLED'],
+        COMPLETED: [],
+        CANCELLED: [],
+        REJECTED: [],
+      };
+
+      const allowed = allowedTransitions[currentStatus] || [];
+      if (!allowed.includes(status)) {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot transition appointment from '${currentStatus}' to '${status}'.`,
+        });
+      }
     }
 
     const updates: Partial<AppointmentRecord> = {};
@@ -152,9 +174,9 @@ export const updateAppointmentStatus = async (req: AuthenticatedRequest, res: Re
     if (date) updates.date = date;
     if (timeSlot) updates.timeSlot = timeSlot;
     if (notes) updates.notes = notes;
-    if (lawyerId) updates.lawyerId = lawyerId;
-    if (req.body.lawyerName) updates.lawyerName = req.body.lawyerName;
-    if (req.body.lawyerEmail) updates.lawyerEmail = req.body.lawyerEmail;
+    if (isAdmin && lawyerId) updates.lawyerId = lawyerId;
+    if (isAdmin && req.body.lawyerName) updates.lawyerName = req.body.lawyerName;
+    if (isAdmin && req.body.lawyerEmail) updates.lawyerEmail = req.body.lawyerEmail;
 
     // Generate meeting link when lawyer confirms
     if (status === 'CONFIRMED') {
@@ -162,7 +184,10 @@ export const updateAppointmentStatus = async (req: AuthenticatedRequest, res: Re
       updates.zoomMeetingUrl = `https://meet.jit.si/${meetingSlug}`;
       updates.zoomMeetingId = meetingSlug;
       updates.zoomPasscode = Math.floor(100000 + Math.random() * 900000).toString();
-      updates.scheduledDateTime = date ? new Date(date).toISOString() : new Date().toISOString();
+      const parsedDate = date ? new Date(date) : new Date();
+      updates.scheduledDateTime = !isNaN(parsedDate.getTime())
+        ? parsedDate.toISOString()
+        : new Date().toISOString();
       updates.completedAt = undefined;
       updates.completionNotes = undefined;
     }

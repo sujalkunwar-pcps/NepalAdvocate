@@ -43,26 +43,44 @@ export const getTemplates = async (_req: AuthenticatedRequest, res: Response) =>
   }
 };
 
+const ALLOWED_CATEGORIES: DocumentRecord['category'][] = [
+  'Contracts',
+  'Identity',
+  'Court Forms',
+  'Tax Docs',
+  'Statutes',
+];
+
 export const createDocument = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { title, titleNepali, category, contentSnippet, fileSize, downloadUrl, folderType, sharedWith, isTemplate, mimeType, fileName, textContent } = req.body;
     const user = req.user!;
 
-    if (!title) {
+    if (typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Document title is required.',
       });
     }
 
-    const determinedFolder = folderType || (isTemplate ? 'TEMPLATES' : 'MY_VAULT');
+    const canCreateTemplate = user.role === 'ADMIN';
+    const requestedTemplate = !!isTemplate || folderType === 'TEMPLATES';
+    if (requestedTemplate && !canCreateTemplate) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only administrators can publish global templates.',
+      });
+    }
+
+    const determinedFolder = folderType === 'SHARED' ? 'SHARED' : requestedTemplate ? 'TEMPLATES' : 'MY_VAULT';
+    const validCategory = ALLOWED_CATEGORIES.includes(category) ? category : 'Contracts';
 
     const newDoc: DocumentRecord = {
       id: `doc_${Date.now()}`,
       userId: user.id,
-      title,
+      title: title.trim(),
       titleNepali,
-      category: category || 'Contracts',
+      category: validCategory,
       fileSize: fileSize || '1.2 MB',
       status: 'VERIFIED',
       updatedAt: 'Today',
@@ -70,7 +88,7 @@ export const createDocument = async (req: AuthenticatedRequest, res: Response) =
       downloadUrl: downloadUrl || '',
       folderType: determinedFolder,
       sharedWith: Array.isArray(sharedWith) ? sharedWith : undefined,
-      isTemplate: !!isTemplate || determinedFolder === 'TEMPLATES',
+      isTemplate: requestedTemplate,
       mimeType,
       fileName,
       textContent,
@@ -104,17 +122,27 @@ export const uploadDocumentFile = async (req: AuthenticatedRequest, res: Respons
       });
     }
 
+    const canCreateTemplate = user.role === 'ADMIN';
+    const requestedTemplate = isTemplate === 'true' || isTemplate === true || folderType === 'TEMPLATES';
+    if (requestedTemplate && !canCreateTemplate) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only administrators can publish global templates.',
+      });
+    }
+
     const sizeInMb = (file.size / (1024 * 1024)).toFixed(1);
     const fileSizeFormatted = parseFloat(sizeInMb) < 0.1 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${sizeInMb} MB`;
     const baseUrl = `${req.protocol}://${req.get('host') || `localhost:${config.port}`}`;
     const downloadUrl = `${baseUrl}/uploads/${file.filename}`;
-    const determinedFolder = folderType || (isTemplate ? 'TEMPLATES' : 'MY_VAULT');
+    const determinedFolder = folderType === 'SHARED' ? 'SHARED' : requestedTemplate ? 'TEMPLATES' : 'MY_VAULT';
+    const validCategory = ALLOWED_CATEGORIES.includes(category) ? category : 'Contracts';
 
     const newDoc: DocumentRecord = {
       id: `doc_${Date.now()}`,
       userId: user.id,
-      title: title || file.originalname,
-      category: category || 'Contracts',
+      title: (typeof title === 'string' && title.trim()) ? title.trim() : file.originalname,
+      category: validCategory,
       fileSize: fileSizeFormatted,
       status: 'VERIFIED',
       updatedAt: 'Today',
@@ -122,7 +150,7 @@ export const uploadDocumentFile = async (req: AuthenticatedRequest, res: Respons
       downloadUrl,
       folderType: determinedFolder,
       sharedWith: sharedWith ? (Array.isArray(sharedWith) ? sharedWith : [sharedWith]) : undefined,
-      isTemplate: isTemplate === 'true' || isTemplate === true || determinedFolder === 'TEMPLATES',
+      isTemplate: requestedTemplate,
       mimeType: file.mimetype,
       fileName: file.originalname,
       textContent: typeof textContent === 'string' ? textContent : undefined,

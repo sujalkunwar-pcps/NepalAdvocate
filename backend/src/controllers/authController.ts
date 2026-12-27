@@ -10,6 +10,14 @@ import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { emailService } from '../services/emailService';
 import { otpService } from '../models/OTP';
 
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const sanitizeUser = (user: UserRecord) => {
   const { password: _, pendingRegistration: __, ...safe } = user;
   return safe;
@@ -136,6 +144,20 @@ export const register = async (req: Request, res: Response) => {
       return res.status(400).json({
         success: false,
         message: 'First name, last name, email, and password are required.',
+      });
+    }
+
+    if (typeof email !== 'string' || !email.includes('@')) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid email address.',
+      });
+    }
+
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 6 characters long.',
       });
     }
 
@@ -373,11 +395,12 @@ export const verifyOTP = async (req: Request, res: Response) => {
       });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const otpPurpose = purpose || 'registration';
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanOtp = String(otp).trim();
+    const otpPurpose = purpose === 'password-reset' ? 'password-reset' : 'registration';
 
     // Verify the OTP
-    const result = otpService.verify(cleanEmail, otp, otpPurpose);
+    const result = otpService.verify(cleanEmail, cleanOtp, otpPurpose);
     if (!result.success) {
       return res.status(400).json({
         success: false,
@@ -881,6 +904,12 @@ export const googleAuth = async (req: Request, res: Response) => {
         }
       }
     } else {
+      if (!user.isActive) {
+        return res.status(403).json({
+          success: false,
+          message: 'Account is deactivated. Please contact support.',
+        });
+      }
       if (!user.googleId) {
         // Link Google Account to existing user
         db.updateUser(user.id, {
@@ -1056,7 +1085,7 @@ export const uploadProfileAvatar = async (req: AuthenticatedRequest, res: Respon
       return res.status(400).json({ success: false, message: 'No image file received.' });
     }
 
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const baseUrl = `${req.protocol}://${req.get('host') || `localhost:${config.port}`}`;
     const avatarUrl = `${baseUrl}/uploads/${file.filename}`;
 
     const updated = db.updateUser(req.user.id, { profilePicture: avatarUrl });
@@ -1277,6 +1306,9 @@ export const handleGoogleOAuthCallback = async (req: Request, res: Response) => 
       };
       db.createUser(user);
     } else {
+      if (!user.isActive) {
+        return res.status(403).send('Account is deactivated. Please contact support.');
+      }
       if (!user.googleId) {
         db.updateUser(user.id, {
           googleId: googleProfile.googleId,
@@ -1315,7 +1347,8 @@ export const handleGoogleOAuthCallback = async (req: Request, res: Response) => 
       pendingGoogleSessions.set(state, sessionData);
     }
 
-    const displayName = `${user.firstName} ${user.lastName}`.trim() || user.email;
+    const displayName = escapeHtml(`${user.firstName} ${user.lastName}`.trim() || user.email);
+    const safeEmail = escapeHtml(user.email);
 
     return res.send(`
       <!DOCTYPE html>
@@ -1437,7 +1470,7 @@ export const handleGoogleOAuthCallback = async (req: Request, res: Response) => 
           <div class="icon-circle">✓</div>
           <h1 class="title">Google Account Verified!</h1>
           <p class="subtitle">Your Google Identity has been authenticated successfully. Returning to NepalAdvocate...</p>
-          <div class="user-badge">${displayName}<br/><span style="font-size: 12px; color: #64748b; font-weight: normal;">${user.email}</span></div>
+          <div class="user-badge">${displayName}<br/><span style="font-size: 12px; color: #64748b; font-weight: normal;">${safeEmail}</span></div>
           <a id="return-btn" href="exp://${hostIp}:8081/--/expo-auth-session?state=${encodeURIComponent(String(state))}" class="btn">Return to App (Go to App)</a>
           <a id="expo-btn" href="exp://${hostIp}:8081/--/expo-auth-session?state=${encodeURIComponent(String(state))}" class="btn btn-secondary">Open in Expo Go</a>
           <a id="standalone-btn" href="nepaladvocate://oauth-callback?state=${encodeURIComponent(String(state))}" class="btn btn-secondary" style="background: #10b981; color: white; border: none;">Open Installed App</a>
@@ -1535,6 +1568,12 @@ export const completeGoogleOAuthSession = async (req: Request, res: Response) =>
       };
       db.createUser(user);
     } else {
+      if (!user.isActive) {
+        return res.status(403).json({
+          success: false,
+          message: 'Account is deactivated. Please contact support.',
+        });
+      }
       if (!user.googleId) {
         db.updateUser(user.id, {
           googleId: googleProfile.googleId,

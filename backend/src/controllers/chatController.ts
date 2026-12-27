@@ -41,7 +41,7 @@ export const createConversation = async (req: AuthenticatedRequest, res: Respons
     // Reuse existing conversation if one exists for this client-lawyer pair
     const existing = db
       .findConversationsByUserId(user.id)
-      .find((c) => (c.clientId === user.id && c.lawyerId === lawyer.id) || (c.lawyerId === user.id && c.clientId === lawyer.id));
+      .find((c) => (c.clientId === user.id && c.lawyerId === lawyer.id) || (c.lawyerId === lawyer.id && c.clientId === user.id));
 
     if (existing) {
       return res.json({
@@ -51,14 +51,13 @@ export const createConversation = async (req: AuthenticatedRequest, res: Respons
       });
     }
 
-    const isClient = user.role === 'CLIENT';
     const conversationId = `conv_${Date.now()}`;
     const conversation = {
       id: conversationId,
-      clientId: isClient ? user.id : lawyer.id,
-      lawyerId: isClient ? lawyer.id : user.id,
-      clientName: isClient ? `${user.firstName} ${user.lastName}` : lawyer.name,
-      lawyerName: isClient ? lawyer.name : `${user.firstName} ${user.lastName}`,
+      clientId: user.id,
+      lawyerId: lawyer.id,
+      clientName: `${user.firstName} ${user.lastName}`,
+      lawyerName: lawyer.name,
       appointmentId,
       lastMessage: undefined,
       lastMessageAt: undefined,
@@ -93,7 +92,13 @@ export const getMessages = async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const user = req.user!;
-    if (conversation.clientId !== user.id && conversation.lawyerId !== user.id) {
+    const lawyerProfile = user.role === 'LAWYER' ? db.findLawyerByUserId(user.id) : undefined;
+    const isParticipant =
+      conversation.clientId === user.id ||
+      conversation.lawyerId === user.id ||
+      (lawyerProfile && conversation.lawyerId === lawyerProfile.id);
+
+    if (!isParticipant) {
       return res.status(403).json({
         success: false,
         message: 'You are not a participant in this conversation.',
@@ -120,12 +125,14 @@ export const sendMessage = async (req: AuthenticatedRequest, res: Response) => {
     const { message, messageType = 'text' } = req.body;
     const user = req.user!;
 
-    if (!message) {
+    if (typeof message !== 'string' || !message.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Message content is required.',
       });
     }
+
+    const validMessageType = ['text', 'image', 'file'].includes(messageType) ? messageType : 'text';
 
     const conversation = db.findConversationById(conversationId);
     if (!conversation) {
@@ -135,7 +142,13 @@ export const sendMessage = async (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
-    if (conversation.clientId !== user.id && conversation.lawyerId !== user.id) {
+    const lawyerProfile = user.role === 'LAWYER' ? db.findLawyerByUserId(user.id) : undefined;
+    const isParticipant =
+      conversation.clientId === user.id ||
+      conversation.lawyerId === user.id ||
+      (lawyerProfile && conversation.lawyerId === lawyerProfile.id);
+
+    if (!isParticipant) {
       return res.status(403).json({
         success: false,
         message: 'You are not a participant in this conversation.',
@@ -148,8 +161,8 @@ export const sendMessage = async (req: AuthenticatedRequest, res: Response) => {
       senderId: user.id,
       senderName: `${user.firstName} ${user.lastName}`,
       senderRole: user.role,
-      message,
-      messageType,
+      message: message.trim(),
+      messageType: validMessageType,
       read: false,
       createdAt: new Date().toISOString(),
     };

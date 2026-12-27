@@ -19,6 +19,7 @@ import {
   getVerificationRequestById,
 } from '../controllers/verificationController';
 import { authenticateToken } from '../middleware/authMiddleware';
+import { verificationDocumentUpload } from '../middleware/verificationUploadMiddleware';
 
 const router = Router();
 
@@ -26,7 +27,7 @@ router.use(authenticateToken);
 
 // Lawyer verification routes
 router.post('/verification/request', submitVerificationRequest);
-router.post('/verification/documents', uploadCredentialDocument);
+router.post('/verification/documents', verificationDocumentUpload.single('document'), uploadCredentialDocument);
 router.get('/verification/status', getVerificationStatus);
 router.get('/verification/requests', getVerificationRequests);
 router.get('/verification/requests/:id', getVerificationRequestById);

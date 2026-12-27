@@ -236,13 +236,25 @@ class Database {
     try {
       if (fs.existsSync(DB_FILE)) {
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        return {
+          users: Array.isArray(parsed.users) ? parsed.users : [],
+          lawyers: Array.isArray(parsed.lawyers) ? parsed.lawyers : [],
+          appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
+          documents: Array.isArray(parsed.documents) ? parsed.documents : [],
+          aiQueries: Array.isArray(parsed.aiQueries) ? parsed.aiQueries : [],
+          conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
+          messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
+        };
       }
     } catch (e) {
       console.error('Error reading database file, resetting to seed data:', e);
     }
-    this.persist(SEED_DATA);
-    return SEED_DATA;
+    const freshSeed: DatabaseSchema = JSON.parse(JSON.stringify(SEED_DATA));
+    this.persist(freshSeed);
+    return freshSeed;
   }
 
   private persist(dataToSave?: DatabaseSchema) {
@@ -401,6 +413,7 @@ class Database {
   }
 
   createAppointment(apt: AppointmentRecord): AppointmentRecord {
+    this.data = this.loadDatabase();
     this.data.appointments.unshift(apt);
     this.persist();
     return apt;
@@ -421,6 +434,7 @@ class Database {
   }
 
   deleteAppointment(id: string): boolean {
+    this.data = this.loadDatabase();
     const prevLen = this.data.appointments.length;
     this.data.appointments = this.data.appointments.filter((a) => a.id !== id);
     if (this.data.appointments.length !== prevLen) {
@@ -475,7 +489,11 @@ class Database {
 
   findConversationsByUserId(userId: string): ConversationRecord[] {
     this.data = this.loadDatabase();
-    return this.data.conversations.filter((c) => c.clientId === userId || c.lawyerId === userId);
+    const lawyer = this.findLawyerByUserId(userId);
+    const lawyerId = lawyer?.id;
+    return this.data.conversations.filter(
+      (c) => c.clientId === userId || c.lawyerId === userId || (lawyerId && c.lawyerId === lawyerId)
+    );
   }
 
   createConversation(conv: ConversationRecord): ConversationRecord {
@@ -587,6 +605,7 @@ class Database {
   }
 
   createDocument(doc: DocumentRecord): DocumentRecord {
+    this.data = this.loadDatabase();
     this.data.documents.unshift(doc);
     this.persist();
     return doc;
@@ -594,10 +613,12 @@ class Database {
 
   // AI Queries
   get aiQueries(): AiQueryRecord[] {
+    this.data = this.loadDatabase();
     return this.data.aiQueries;
   }
 
   logAiQuery(q: AiQueryRecord): AiQueryRecord {
+    this.data = this.loadDatabase();
     this.data.aiQueries.unshift(q);
     this.persist();
     return q;

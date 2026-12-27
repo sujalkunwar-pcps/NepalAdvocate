@@ -8,10 +8,12 @@ export const getDashboardData = async (req: AuthenticatedRequest, res: Response)
       return res.status(401).json({ success: false, message: 'Authentication required' });
     }
     const user = req.user;
-    const { password: _, ...sanitizedUser } = user;
+    const { password: _, pendingRegistration: __, ...sanitizedUser } = user;
 
     const isLawyer = user.role === 'LAWYER';
-    const lawyerProfile = isLawyer ? db.findLawyerByUserId(user.id) : null;
+    const lawyerProfile = isLawyer
+      ? db.findLawyerByUserId(user.id) || db.findLawyerByEmail(user.email)
+      : null;
     const userAppointments = db.findAppointmentsByUserId(user.id);
     const userDocs = db.findDocumentsByUserId(user.id);
 

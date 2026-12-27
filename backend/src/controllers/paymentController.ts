@@ -13,17 +13,32 @@ export interface RecordedTransaction {
   verifiedAt?: string;
 }
 
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 export const recordedEsewaTransactions = new Map<string, RecordedTransaction>();
 
 export const initiateEsewaPayment = async (req: Request, res: Response) => {
   try {
     const { amount, appointmentId } = req.body;
 
-    const host = req.get('host') || `192.168.10.70:${config.port}`;
+    const host = req.get('host') || `localhost:${config.port}`;
     const protocol = req.protocol || 'http';
     const serverBaseUrl = `${protocol}://${host}`;
 
-    const totalAmount = parseFloat(amount || '2000');
+    const totalAmount = parseFloat(amount ?? '2000');
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid positive payment amount is required.',
+      });
+    }
+
     const transactionUuid = `TXN_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
     const productCode = config.esewa.productCode; // 'EPAYTEST'
     const secretKey = config.esewa.secretKey; // '8gBm/:&EnhH.1/q'
@@ -42,6 +57,10 @@ export const initiateEsewaPayment = async (req: Request, res: Response) => {
       status: 'PENDING',
       productCode,
     });
+
+    if (appointmentId && typeof appointmentId === 'string') {
+      db.updateAppointment(appointmentId, { transactionUuid });
+    }
 
     const paymentPayload = {
       amount: totalAmount.toString(),
@@ -206,6 +225,9 @@ export const renderEsewaAutoPostPage = async (req: Request, res: Response) => {
     const { uuid } = req.params;
     const amount = req.query.amount ? req.query.amount.toString() : '2000';
     const totalAmount = parseFloat(amount);
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      return res.status(400).send('Invalid payment amount.');
+    }
     const transactionUuid = uuid || `TXN_${Date.now()}`;
     const productCode = config.esewa.productCode;
     const secretKey = config.esewa.secretKey;
@@ -310,14 +332,15 @@ export const handleEsewaSuccess = async (req: Request, res: Response) => {
       } catch {}
     }
 
-    const transactionUuid = txInfo.transaction_uuid || txInfo.transaction_code || 'TXN';
-    const totalAmount = parseFloat(txInfo.total_amount || '2000');
-    const transactionCode = txInfo.transaction_code || '';
+    const transactionUuid = String(txInfo.transaction_uuid || txInfo.transaction_code || 'TXN');
+    const parsedAmount = parseFloat(txInfo.total_amount || '2000');
+    const totalAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 2000;
+    const transactionCode = String(txInfo.transaction_code || '');
 
     // Verify status with official eSewa Transaction Status API
-    let verifiedStatus = 'COMPLETE';
+    let verifiedStatus = 'PENDING';
     try {
-      const verifyUrl = `${config.esewa.verifyUrl}?product_code=${config.esewa.productCode}&total_amount=${totalAmount}&transaction_uuid=${transactionUuid}`;
+      const verifyUrl = `${config.esewa.verifyUrl}?product_code=${config.esewa.productCode}&total_amount=${totalAmount}&transaction_uuid=${encodeURIComponent(transactionUuid)}`;
       const response = await fetch(verifyUrl);
       if (response.ok) {
         const json: any = await response.json();
@@ -343,15 +366,17 @@ export const handleEsewaSuccess = async (req: Request, res: Response) => {
     }
 
     const appointments = db.appointments;
-    const matched = appointments.find((a) => a.transactionUuid === transactionUuid || a.status === 'PENDING');
+    const matched = appointments.find((a) => a.transactionUuid === transactionUuid);
     if (matched && verifiedStatus === 'COMPLETE') {
       db.updateAppointment(matched.id, {
         paymentStatus: 'PAID',
       });
     }
 
-    const host = req.get('host') || '192.168.10.70:3000';
-    const serverHostIp = host.split(':')[0] || '192.168.10.70';
+    const host = req.get('host') || `localhost:${config.port}`;
+    const serverHostIp = host.split(':')[0] || 'localhost';
+    const safeTxCode = escapeHtml(transactionCode || transactionUuid);
+    const safeStatus = escapeHtml(String(verifiedStatus));
 
     const html = `
     <!DOCTYPE html>
@@ -415,9 +440,9 @@ export const handleEsewaSuccess = async (req: Request, res: Response) => {
         <p style="color: #64748b; font-size: 14px; margin: 0 0 16px 0;">Payment processed via eSewa official gateway (rc-epay.esewa.com.np). Your consultation request is now active.</p>
         <div style="background: #f8fafc; padding: 14px; border-radius: 8px; text-align: left; font-size: 13px; color: #334155; line-height: 1.7;">
           <strong>Merchant:</strong> EPAYTEST<br/>
-          <strong>Transaction Code:</strong> ${transactionCode || transactionUuid}<br/>
+          <strong>Transaction Code:</strong> ${safeTxCode}<br/>
           <strong>Amount Paid:</strong> NPR ${totalAmount.toLocaleString()}<br/>
-          <strong>Status:</strong> ${verifiedStatus}
+          <strong>Status:</strong> ${safeStatus}
         </div>
         <a href="exp://${serverHostIp}:8081" class="btn">Open NepalAdvocate (Expo Go)</a>
         <a href="http://${serverHostIp}:8081" class="btn btn-secondary">Open Web Version</a>
@@ -427,7 +452,7 @@ export const handleEsewaSuccess = async (req: Request, res: Response) => {
     `;
     return res.send(html);
   } catch (error) {
-    return res.redirect('http://192.168.10.70:8081');
+    return res.status(500).send('Failed to process eSewa payment callback.');
   }
 };
 

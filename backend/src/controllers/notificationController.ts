@@ -22,21 +22,31 @@ export const createNotification = async (req: AuthenticatedRequest, res: Respons
   try {
     const { userId, title, body, type = 'system', data } = req.body;
     const currentUser = req.user!;
+    const targetUserId = typeof userId === 'string' && userId.trim() ? userId.trim() : currentUser.id;
+
+    if (typeof title !== 'string' || !title.trim() || typeof body !== 'string' || !body.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Notification title and body are required.',
+      });
+    }
 
     // Only allow creating notifications for oneself, or ADMIN/LAWYER for others
-    if (userId !== currentUser.id && currentUser.role !== 'ADMIN' && currentUser.role !== 'LAWYER') {
+    if (targetUserId !== currentUser.id && currentUser.role !== 'ADMIN' && currentUser.role !== 'LAWYER') {
       return res.status(403).json({
         success: false,
         message: 'You can only create notifications for yourself.',
       });
     }
 
+    const validType = ['appointment', 'message', 'verification', 'system'].includes(type) ? type : 'system';
+
     const notification = {
       id: `notif_${Date.now()}`,
-      userId,
-      title,
-      body,
-      type,
+      userId: targetUserId,
+      title: title.trim(),
+      body: body.trim(),
+      type: validType,
       read: false,
       data: data || {},
       createdAt: new Date().toISOString(),
