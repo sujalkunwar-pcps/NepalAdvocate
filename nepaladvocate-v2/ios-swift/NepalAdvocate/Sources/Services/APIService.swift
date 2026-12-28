@@ -116,6 +116,12 @@ public final class APIService: @unchecked Sendable {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: urlRequest)
+        } catch let urlError as URLError where urlError.code == .networkConnectionLost {
+            do {
+                (data, response) = try await session.data(for: urlRequest)
+            } catch {
+                throw APIError.networkError(error)
+            }
         } catch {
             throw APIError.networkError(error)
         }

@@ -17,6 +17,9 @@ class EmailService {
         host: config.email.host,
         port: config.email.port,
         secure: config.email.secure,
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 6000,
         auth: config.email.user && config.email.pass
           ? { user: config.email.user, pass: config.email.pass }
           : undefined,
@@ -51,7 +54,11 @@ class EmailService {
     };
 
     try {
-      await this.getTransporter().sendMail(mailOptions);
+      const sendPromise = this.getTransporter().sendMail(mailOptions);
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('SMTP connection timed out after 6s')), 6000)
+      );
+      await Promise.race([sendPromise, timeoutPromise]);
       console.log(`[Email] Sent to ${options.to}: ${options.subject}`);
     } catch (err: any) {
       console.error(`[Email] Failed to send to ${options.to}:`, err.message);
