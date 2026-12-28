@@ -349,6 +349,7 @@ public struct GoogleAuthRequest: Codable {
     public let role: String?
     public let picture: String?
     public let googleId: String?
+    public let appleUserId: String?
     public let barLicenseNumber: String?
     public let specialization: String?
     public let experience: Int?
@@ -365,6 +366,7 @@ public struct GoogleAuthRequest: Codable {
         role: String? = nil,
         picture: String? = nil,
         googleId: String? = nil,
+        appleUserId: String? = nil,
         barLicenseNumber: String? = nil,
         specialization: String? = nil,
         experience: Int? = nil,
@@ -380,6 +382,7 @@ public struct GoogleAuthRequest: Codable {
         self.role = role
         self.picture = picture
         self.googleId = googleId
+        self.appleUserId = appleUserId
         self.barLicenseNumber = barLicenseNumber
         self.specialization = specialization
         self.experience = experience
@@ -417,6 +420,8 @@ public struct FirebaseAuthResponse: Codable {
     public let expiresIn: String?
     public let localId: String
     public let displayName: String?
+    public let fullName: String?
+    public let photoUrl: String?
     public let registered: Bool?
 }
 

@@ -1,5 +1,7 @@
 import AuthenticationServices
 import Foundation
+import LocalAuthentication
+import Security
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -15,14 +17,66 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
     @Published public var errorMessage: String?
     @Published public var statusMessage: String?
     @Published public var pendingVerificationEmail: String?
+    @Published public var biometricEnabled: Bool = false {
+        didSet {
+            guard !isInitializingBiometrics else { return }
+            UserDefaults.standard.set(biometricEnabled, forKey: biometricEnabledKey)
+            if biometricEnabled {
+                if let token, !token.isEmpty, let currentUser {
+                    saveBiometricSessionToKeychain(token: token, user: currentUser, firebaseIdToken: firebaseToken)
+                }
+            } else {
+                clearBiometricSessionFromKeychain()
+            }
+        }
+    }
+    @Published public private(set) var hasSavedBiometricSession: Bool = false
 
     private let tokenKey = "nepal_advocate_jwt_token"
     private let firebaseTokenKey = "nepal_advocate_firebase_token"
     private let userKey = "nepal_advocate_user_json"
+    private let biometricEnabledKey = "nepal_advocate_biometric_enabled"
+    private let keychainService = "com.nepaladvocate.ios.biometric"
+    private let keychainAccount = "saved_auth_session"
+    private var isInitializingBiometrics = false
     private var activeWebAuthSession: ASWebAuthenticationSession?
+
+    private struct BiometricSessionPayload: Codable {
+        let token: String
+        let firebaseToken: String?
+        let user: User
+    }
+
+    public var canUseBiometrics: Bool {
+        let context = LAContext()
+        var error: NSError?
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+    }
+
+    public var biometricDisplayName: String {
+        let context = LAContext()
+        var error: NSError?
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        switch context.biometryType {
+        case .faceID:
+            return "Face ID"
+        case .touchID:
+            return "Touch ID"
+        case .opticID:
+            return "Optic ID"
+        case .none:
+            return "Biometrics"
+        @unknown default:
+            return "Biometrics"
+        }
+    }
 
     public override init() {
         super.init()
+        isInitializingBiometrics = true
+        self.biometricEnabled = UserDefaults.standard.bool(forKey: biometricEnabledKey)
+        isInitializingBiometrics = false
+        self.hasSavedBiometricSession = (loadBiometricSessionFromKeychain() != nil)
         restoreSession()
     }
 
@@ -56,12 +110,22 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
         if let encoded = try? JSONEncoder().encode(user) {
             UserDefaults.standard.set(encoded, forKey: userKey)
         }
+        if biometricEnabled {
+            saveBiometricSessionToKeychain(
+                token: token,
+                user: user,
+                firebaseIdToken: firebaseIdToken ?? self.firebaseToken
+            )
+        }
     }
 
     private func updateStoredUser(_ user: User) {
         self.currentUser = user
         if let encoded = try? JSONEncoder().encode(user) {
             UserDefaults.standard.set(encoded, forKey: userKey)
+        }
+        if biometricEnabled, let token, !token.isEmpty {
+            saveBiometricSessionToKeychain(token: token, user: user, firebaseIdToken: firebaseToken)
         }
     }
 
@@ -205,45 +269,53 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
                 return false
             }
 
-            // If registering as a Lawyer or if we have a Firebase/Google idToken, exchange via POST /api/auth/google
-            if role.uppercased() == "LAWYER", let lawyerDetails {
+            // Route Google OAuth idToken through Firebase accounts:signInWithIdp, then exchange with POST /api/auth/google
+            let normalizedRole = role.uppercased() == "LAWYER" ? "LAWYER" : "CLIENT"
+            if let googleIdToken = pollData.idToken, !googleIdToken.isEmpty {
+                var exchangedToken = googleIdToken
+                var fbEmail = pollData.user?.email
+                var fbName = pollData.user?.fullName
+                var fbPicture = pollData.user?.profilePicture
+                var firebaseIdToken: String?
+
+                if let fbResponse = try? await APIService.shared.firebaseSignInWithIdp(
+                    providerId: "google.com",
+                    idToken: googleIdToken
+                ) {
+                    exchangedToken = fbResponse.idToken
+                    firebaseIdToken = fbResponse.idToken
+                    fbEmail = fbResponse.email ?? fbEmail
+                    fbName = fbResponse.displayName ?? fbResponse.fullName ?? fbName
+                    fbPicture = fbResponse.photoUrl ?? fbPicture
+                }
+
                 let authResponse = try await APIService.shared.googleAuth(
                     GoogleAuthRequest(
-                        idToken: pollData.idToken,
-                        credential: pollData.idToken,
-                        email: pollData.user?.email,
-                        name: pollData.user?.fullName,
-                        role: "LAWYER",
-                        picture: pollData.user?.profilePicture,
-                        barLicenseNumber: lawyerDetails.barLicenseNumber,
-                        specialization: lawyerDetails.specialization,
-                        experience: lawyerDetails.experience,
-                        hourlyRate: lawyerDetails.hourlyRate,
-                        officeLocation: lawyerDetails.officeLocation,
-                        bio: lawyerDetails.bio
+                        idToken: exchangedToken,
+                        credential: exchangedToken,
+                        email: fbEmail,
+                        name: fbName,
+                        role: normalizedRole,
+                        picture: fbPicture,
+                        barLicenseNumber: normalizedRole == "LAWYER" ? lawyerDetails?.barLicenseNumber : nil,
+                        specialization: normalizedRole == "LAWYER" ? lawyerDetails?.specialization : nil,
+                        experience: normalizedRole == "LAWYER" ? lawyerDetails?.experience : nil,
+                        hourlyRate: normalizedRole == "LAWYER" ? lawyerDetails?.hourlyRate : nil,
+                        officeLocation: normalizedRole == "LAWYER" ? lawyerDetails?.officeLocation : nil,
+                        bio: normalizedRole == "LAWYER" ? lawyerDetails?.bio : nil
                     )
                 )
                 if let data = authResponse.data, let token = data.token, let user = data.user {
-                    persistSession(token: token, user: user)
+                    persistSession(token: token, user: user, firebaseIdToken: firebaseIdToken)
                     return true
                 }
-                errorMessage = authResponse.message ?? "Failed to complete lawyer Google registration."
+                errorMessage = authResponse.message ?? "Failed to complete Google Sign-In."
                 return false
             }
 
             if let token = pollData.token, let user = pollData.user {
                 persistSession(token: token, user: user)
                 return true
-            }
-
-            if let idToken = pollData.idToken {
-                let authResponse = try await APIService.shared.googleAuth(
-                    GoogleAuthRequest(idToken: idToken, credential: idToken)
-                )
-                if let data = authResponse.data, let token = data.token, let user = data.user {
-                    persistSession(token: token, user: user)
-                    return true
-                }
             }
 
             errorMessage = "Google Sign-In did not return valid credentials."
@@ -326,6 +398,195 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
         #else
         return ASPresentationAnchor()
         #endif
+    }
+
+    // MARK: - Apple Sign-In (ASAuthorizationAppleIDCredential + Firebase accounts:signInWithIdp)
+
+    public func signInWithApple(
+        result: Result<ASAuthorization, Error>,
+        role: String = "CLIENT",
+        lawyerDetails: GoogleLawyerRegistration? = nil
+    ) async -> Bool {
+        clearMessages()
+        isLoading = true
+        defer { isLoading = false }
+
+        switch result {
+        case .failure(let error):
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+                return false
+            }
+            errorMessage = error.localizedDescription
+            return false
+
+        case .success(let authorization):
+            guard let appleCredential = authorization.credential as? ASAuthorizationAppleIDCredential else {
+                errorMessage = "Invalid Apple ID credential received."
+                return false
+            }
+
+            let appleUserId = appleCredential.user
+            let appleEmail = appleCredential.email
+            let nameComponents = [
+                appleCredential.fullName?.givenName,
+                appleCredential.fullName?.familyName
+            ].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            let appleFullName = nameComponents.isEmpty ? nil : nameComponents.joined(separator: " ")
+            let appleIdToken = appleCredential.identityToken.flatMap { String(data: $0, encoding: .utf8) }
+            let normalizedRole = role.uppercased() == "LAWYER" ? "LAWYER" : "CLIENT"
+
+            var exchangedToken: String? = appleIdToken
+            var firebaseIdToken: String?
+            var resolvedEmail = appleEmail
+            var resolvedName = appleFullName
+
+            if let appleIdToken, !appleIdToken.isEmpty {
+                if let fbResponse = try? await APIService.shared.firebaseSignInWithIdp(
+                    providerId: "apple.com",
+                    idToken: appleIdToken
+                ) {
+                    exchangedToken = fbResponse.idToken
+                    firebaseIdToken = fbResponse.idToken
+                    resolvedEmail = fbResponse.email ?? resolvedEmail
+                    resolvedName = resolvedName ?? fbResponse.displayName ?? fbResponse.fullName
+                }
+            }
+
+            do {
+                let authResponse = try await APIService.shared.googleAuth(
+                    GoogleAuthRequest(
+                        idToken: exchangedToken,
+                        credential: exchangedToken,
+                        email: resolvedEmail,
+                        name: resolvedName,
+                        role: normalizedRole,
+                        googleId: appleUserId,
+                        appleUserId: appleUserId,
+                        barLicenseNumber: normalizedRole == "LAWYER" ? lawyerDetails?.barLicenseNumber : nil,
+                        specialization: normalizedRole == "LAWYER" ? lawyerDetails?.specialization : nil,
+                        experience: normalizedRole == "LAWYER" ? lawyerDetails?.experience : nil,
+                        hourlyRate: normalizedRole == "LAWYER" ? lawyerDetails?.hourlyRate : nil,
+                        officeLocation: normalizedRole == "LAWYER" ? lawyerDetails?.officeLocation : nil,
+                        bio: normalizedRole == "LAWYER" ? lawyerDetails?.bio : nil
+                    )
+                )
+                if let data = authResponse.data, let token = data.token, let user = data.user {
+                    persistSession(token: token, user: user, firebaseIdToken: firebaseIdToken)
+                    return true
+                }
+                errorMessage = authResponse.message ?? "Apple Sign-In failed."
+                return false
+            } catch let error as APIError {
+                errorMessage = error.errorDescription
+                return false
+            } catch {
+                errorMessage = error.localizedDescription
+                return false
+            }
+        }
+    }
+
+    // MARK: - Biometric Authentication (Face ID / Touch ID + Keychain)
+
+    public func authenticateWithBiometrics() async -> Bool {
+        clearMessages()
+        guard canUseBiometrics else {
+            errorMessage = "\(biometricDisplayName) is not available on this device."
+            return false
+        }
+        guard let savedSession = loadBiometricSessionFromKeychain() else {
+            hasSavedBiometricSession = false
+            errorMessage = "No saved biometric session found. Please sign in once first."
+            return false
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+
+        let context = LAContext()
+        context.localizedCancelTitle = "Cancel"
+        let reason = "Sign in to NepalAdvocate with \(biometricDisplayName)"
+
+        do {
+            let authenticated: Bool = try await withCheckedThrowingContinuation { continuation in
+                context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, authError in
+                    if let authError {
+                        continuation.resume(throwing: authError)
+                    } else {
+                        continuation.resume(returning: success)
+                    }
+                }
+            }
+            guard authenticated else {
+                errorMessage = "\(biometricDisplayName) authentication failed."
+                return false
+            }
+
+            persistSession(
+                token: savedSession.token,
+                user: savedSession.user,
+                firebaseIdToken: savedSession.firebaseToken
+            )
+            Task { await self.refreshUser() }
+            return true
+        } catch let laError as LAError {
+            if laError.code == .userCancel || laError.code == .systemCancel || laError.code == .appCancel {
+                return false
+            }
+            errorMessage = laError.localizedDescription
+            return false
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func saveBiometricSessionToKeychain(token: String, user: User, firebaseIdToken: String?) {
+        let payload = BiometricSessionPayload(token: token, firebaseToken: firebaseIdToken, user: user)
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+
+        let deleteQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+        SecItemDelete(deleteQuery as CFDictionary)
+
+        let addQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        let status = SecItemAdd(addQuery as CFDictionary, nil)
+        hasSavedBiometricSession = (status == errSecSuccess)
+    }
+
+    private func loadBiometricSessionFromKeychain() -> BiometricSessionPayload? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else {
+            return nil
+        }
+        return try? JSONDecoder().decode(BiometricSessionPayload.self, from: data)
+    }
+
+    private func clearBiometricSessionFromKeychain() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+        SecItemDelete(query as CFDictionary)
+        hasSavedBiometricSession = false
     }
 
     // MARK: - OTP & Password Reset

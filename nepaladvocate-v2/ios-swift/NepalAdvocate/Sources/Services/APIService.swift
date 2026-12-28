@@ -292,6 +292,35 @@ public final class APIService: @unchecked Sendable {
         )
     }
 
+    public func firebaseSignInWithIdp(
+        providerId: String,
+        idToken: String? = nil,
+        accessToken: String? = nil
+    ) async throws -> FirebaseAuthResponse {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=")
+
+        var params: [String] = ["providerId=\(providerId.addingPercentEncoding(withAllowedCharacters: allowed) ?? providerId)"]
+        if let idToken, !idToken.isEmpty {
+            let encoded = idToken.addingPercentEncoding(withAllowedCharacters: allowed) ?? idToken
+            params.append("id_token=\(encoded)")
+        }
+        if let accessToken, !accessToken.isEmpty {
+            let encoded = accessToken.addingPercentEncoding(withAllowedCharacters: allowed) ?? accessToken
+            params.append("access_token=\(encoded)")
+        }
+
+        return try await firebaseRequest(
+            endpoint: "accounts:signInWithIdp",
+            body: [
+                "postBody": params.joined(separator: "&"),
+                "requestUri": "https://lawyer-cfee5.firebaseapp.com/__/auth/handler",
+                "returnIdpCredential": true,
+                "returnSecureToken": true
+            ]
+        )
+    }
+
     public func firebaseSignUp(email: String, password: String, displayName: String? = nil) async throws -> FirebaseAuthResponse {
         let authResponse = try await firebaseRequest(
             endpoint: "accounts:signUp",
