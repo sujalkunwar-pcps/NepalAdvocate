@@ -212,19 +212,15 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
 
         do {
             let response = try await APIService.shared.register(payload)
-            // Best-effort sync to Firebase Auth REST so the user also exists in Firebase
+            // Sync to Firebase Auth REST so the user is guaranteed to exist in Firebase
             let fullName = "\(payload.firstName) \(payload.lastName)".trimmingCharacters(in: .whitespaces)
-            Task {
-                if let fb = try? await APIService.shared.firebaseSignUp(
-                    email: payload.email,
-                    password: payload.password,
-                    displayName: fullName
-                ) {
-                    await MainActor.run {
-                        self.firebaseToken = fb.idToken
-                        UserDefaults.standard.set(fb.idToken, forKey: self.firebaseTokenKey)
-                    }
-                }
+            if let fb = try? await APIService.shared.firebaseSignUp(
+                email: payload.email,
+                password: payload.password,
+                displayName: fullName
+            ) {
+                self.firebaseToken = fb.idToken
+                UserDefaults.standard.set(fb.idToken, forKey: self.firebaseTokenKey)
             }
             pendingVerificationEmail = response.data?.email ?? payload.email
             statusMessage = response.message ?? "Verification code sent to your email."

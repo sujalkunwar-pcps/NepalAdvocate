@@ -10,6 +10,7 @@ import { GoogleAuthService } from '../services/googleAuthService';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { emailService } from '../services/emailService';
 import { otpService } from '../models/OTP';
+import { FirestoreSyncService } from '../services/firestoreSyncService';
 
 const escapeHtml = (value: string): string =>
   value
@@ -343,6 +344,9 @@ export const register = async (req: Request, res: Response) => {
       );
     }
 
+    // Persist unified user + embedded lawyerProfile to Firestore `users` collection
+    await FirestoreSyncService.upsertUser(newUser, lawyerProfile);
+
     // Generate OTP and send via email
     const otpRecord = otpService.generate(cleanEmail, 'registration');
     let emailSent = true;
@@ -463,6 +467,8 @@ export const verifyOTP = async (req: Request, res: Response) => {
       updatedUser.role === 'LAWYER'
         ? db.findLawyerByUserId(updatedUser.id) || db.findLawyerByEmail(updatedUser.email)
         : null;
+
+    await FirestoreSyncService.upsertUser(updatedUser, lawyerProfile);
 
     return res.json({
       success: true,
@@ -659,8 +665,12 @@ export const resetPassword = async (req: Request, res: Response) => {
     }
 
     const updatedUser = db.updateUser(user.id, resetUpdates);
+    let resetLawyerProfile = updatedUser?.role === 'LAWYER' ? db.findLawyerByUserId(updatedUser.id) : null;
     if (updatedUser && pending?.role === 'LAWYER' && pending.lawyerData) {
-      db.createLawyer(buildLawyerInput(updatedUser, pending.lawyerData));
+      resetLawyerProfile = db.createLawyer(buildLawyerInput(updatedUser, pending.lawyerData));
+    }
+    if (updatedUser) {
+      await FirestoreSyncService.upsertUser(updatedUser, resetLawyerProfile);
     }
     otpService.clear(cleanEmail, 'password-reset');
 
@@ -713,6 +723,16 @@ export const login = async (req: Request, res: Response) => {
     let user = db.findUserByEmail(cleanEmail);
 
     if (!user) {
+      const firestoreRecord = await FirestoreSyncService.findUserByEmail(cleanEmail);
+      if (firestoreRecord) {
+        user = db.createUser(firestoreRecord.user);
+        if (firestoreRecord.lawyerProfile && !db.findLawyerByUserId(user.id)) {
+          db.createLawyer(firestoreRecord.lawyerProfile);
+        }
+      }
+    }
+
+    if (!user) {
       // Check if the user registered via Firebase Auth during an earlier offline session
       const fbVerified = await verifyPasswordWithFirebase(cleanEmail, password);
       if (!fbVerified) {
@@ -735,12 +755,14 @@ export const login = async (req: Request, res: Response) => {
         isEmailVerified: true,
         createdAt: new Date().toISOString(),
       });
+      await FirestoreSyncService.upsertUser(user);
     } else if (!user.password) {
       // Google-created account with no password stored yet
       const fbVerified = await verifyPasswordWithFirebase(cleanEmail, password);
       if (fbVerified) {
         const hashedPassword = await bcrypt.hash(password, 10);
         user = db.updateUser(user.id, { password: hashedPassword }) || user;
+        await FirestoreSyncService.upsertUser(user, user.role === 'LAWYER' ? db.findLawyerByUserId(user.id) : null);
       } else {
         return res.status(401).json({
           success: false,
@@ -752,10 +774,17 @@ export const login = async (req: Request, res: Response) => {
     } else {
       const isMatch = await bcrypt.compare(password, user.password);
       if (!isMatch) {
-        return res.status(401).json({
-          success: false,
-          message: 'Invalid email or password credentials.',
-        });
+        const fbVerified = await verifyPasswordWithFirebase(cleanEmail, password);
+        if (fbVerified) {
+          const hashedPassword = await bcrypt.hash(password, 10);
+          user = db.updateUser(user.id, { password: hashedPassword }) || user;
+          await FirestoreSyncService.upsertUser(user, user.role === 'LAWYER' ? db.findLawyerByUserId(user.id) : null);
+        } else {
+          return res.status(401).json({
+            success: false,
+            message: 'Invalid email or password credentials.',
+          });
+        }
       }
     }
 
@@ -784,6 +813,7 @@ export const login = async (req: Request, res: Response) => {
       user.role === 'LAWYER'
         ? db.findLawyerByUserId(user.id) || db.findLawyerByEmail(user.email)
         : null;
+    await FirestoreSyncService.upsertUser(user, lawyerProfile);
 
     return res.json({
       success: true,
@@ -961,6 +991,7 @@ export const googleAuth = async (req: Request, res: Response) => {
 
     const token = generateToken(user);
     const sanitizedUser = sanitizeUser(user);
+    await FirestoreSyncService.upsertUser(user, lawyerProfile);
 
     return res.json({
       success: true,
@@ -1068,6 +1099,7 @@ export const updateProfile = async (req: AuthenticatedRequest, res: Response) =>
     }
 
     const sanitized = sanitizeUser(updated);
+    await FirestoreSyncService.upsertUser(updated, lawyerProfile);
     return res.json({
       success: true,
       message: 'Profile updated successfully.',
@@ -1121,6 +1153,7 @@ export const uploadProfileAvatar = async (req: AuthenticatedRequest, res: Respon
     }
 
     const sanitized = sanitizeUser(updated);
+    await FirestoreSyncService.upsertUser(updated, lawyerProfile);
     return res.json({
       success: true,
       message: 'Profile picture uploaded successfully.',
@@ -1360,6 +1393,7 @@ export const handleGoogleOAuthCallback = async (req: Request, res: Response) => 
 
     const token = generateToken(user);
     const sanitizedUser = sanitizeUser(user);
+    await FirestoreSyncService.upsertUser(user, lawyerProfile);
 
     const sessionData = {
       state: String(state),
@@ -1966,6 +2000,7 @@ export const completeGoogleOAuthSession = async (req: Request, res: Response) =>
 
     const token = generateToken(user);
     const sanitizedUser = sanitizeUser(user);
+    await FirestoreSyncService.upsertUser(user, lawyerProfile);
 
     const sessionData = {
       state: String(state),
