@@ -566,15 +566,15 @@ public struct OTPVerificationView: View {
                 ZStack {
                     Circle()
                         .fill(colors.primarySoft)
-                        .frame(width: 84, height: 84)
+                        .frame(width: 72, height: 72)
                     Circle()
                         .stroke(colors.primary.opacity(0.2), lineWidth: 1.5)
-                        .frame(width: 84, height: 84)
+                        .frame(width: 72, height: 72)
                     Image(systemName: "envelope.badge.shield.half.filled")
-                        .font(.system(size: 34, weight: .semibold))
+                        .font(.system(size: 30, weight: .semibold))
                         .foregroundColor(colors.primary)
                 }
-                .padding(.top, 28)
+                .padding(.top, 10)
 
                 VStack(spacing: 8) {
                     Text("Verify Your Email")

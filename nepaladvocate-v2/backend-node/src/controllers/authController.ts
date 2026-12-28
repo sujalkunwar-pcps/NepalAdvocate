@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -360,11 +361,12 @@ export const register = async (req: Request, res: Response) => {
       success: true,
       message: emailSent
         ? 'Account created successfully. Please verify your email with the OTP sent to your inbox.'
-        : 'Account created, but the verification email could not be sent — the email service is not configured on the server. Set EMAIL_USER and EMAIL_PASS (Gmail App Password) in backend/.env and use "Resend code" on the verification screen.',
+        : `Account created! Email delivery is unavailable on the free host — use verification code: ${otpRecord.otp}`,
       data: {
         requiresVerification: true,
         email: newUser.email,
         emailSent,
+        fallbackOtp: emailSent ? undefined : otpRecord.otp,
         user: {
           ...sanitizedUser,
           lawyerProfile,
@@ -525,9 +527,15 @@ export const resendOTP = async (req: Request, res: Response) => {
     } catch (emailErr: any) {
       emailSent = false;
       console.warn('[Email] OTP email sending failed:', emailErr.message);
-      return res.status(503).json({
-        success: false,
-        message: 'Email SMTP service is not configured on the server. Set EMAIL_USER and EMAIL_PASS in backend/.env and restart the backend.',
+      return res.json({
+        success: true,
+        message: `Email delivery is unavailable on the free host — use verification code: ${otpRecord.otp}`,
+        data: {
+          email: cleanEmail,
+          emailSent: false,
+          fallbackOtp: otpRecord.otp,
+          otpExpiresIn: otpService.getExpiryMinutes() * 60,
+        },
       });
     }
 
@@ -1085,8 +1093,22 @@ export const uploadProfileAvatar = async (req: AuthenticatedRequest, res: Respon
       return res.status(400).json({ success: false, message: 'No image file received.' });
     }
 
-    const baseUrl = `${req.protocol}://${req.get('host') || `localhost:${config.port}`}`;
-    const avatarUrl = `${baseUrl}/uploads/${file.filename}`;
+    let avatarUrl: string;
+    try {
+      const buffer = file.buffer || (file.path ? fs.readFileSync(file.path) : null);
+      if (buffer) {
+        const mime = file.mimetype || 'image/jpeg';
+        avatarUrl = `data:${mime};base64,${buffer.toString('base64')}`;
+      } else {
+        const host = req.get('host') || `localhost:${config.port}`;
+        const proto = host.includes('localhost') || host.includes('127.0.0.1') ? req.protocol : 'https';
+        avatarUrl = `${proto}://${host}/uploads/${file.filename}`;
+      }
+    } catch {
+      const host = req.get('host') || `localhost:${config.port}`;
+      const proto = host.includes('localhost') || host.includes('127.0.0.1') ? req.protocol : 'https';
+      avatarUrl = `${proto}://${host}/uploads/${file.filename}`;
+    }
 
     const updated = db.updateUser(req.user.id, { profilePicture: avatarUrl });
     if (!updated) {

@@ -331,11 +331,19 @@ public struct EditProfileSheet: View {
         guard let item else { return }
         if let rawData = try? await item.loadTransferable(type: Data.self) {
             #if canImport(UIKit)
-            if let uiImage = UIImage(data: rawData),
-               let jpeg = uiImage.jpegData(compressionQuality: 0.78) {
-                selectedImageData = jpeg
-                localPreviewDataURL = "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
-                return
+            if let uiImage = UIImage(data: rawData) {
+                let maxDim: CGFloat = 512
+                let scale = min(1.0, maxDim / max(uiImage.size.width, uiImage.size.height))
+                let targetSize = CGSize(width: uiImage.size.width * scale, height: uiImage.size.height * scale)
+                let renderer = UIGraphicsImageRenderer(size: targetSize)
+                let resized = renderer.image { _ in
+                    uiImage.draw(in: CGRect(origin: .zero, size: targetSize))
+                }
+                if let jpeg = resized.jpegData(compressionQuality: 0.75) {
+                    selectedImageData = jpeg
+                    localPreviewDataURL = "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
+                    return
+                }
             }
             #endif
             selectedImageData = rawData
