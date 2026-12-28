@@ -11,7 +11,6 @@ public struct ProfileView: View {
 
     @State private var showEditProfile: Bool = false
     @State private var showLogoutConfirm: Bool = false
-    @State private var useLocalServer: Bool = APIService.shared.baseURL == APIService.localSimulatorURL
 
     public init() {}
 
@@ -165,32 +164,6 @@ public struct ProfileView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                }
-                .elevatedCard(colors: colors, padding: 16)
-
-                // API Environment
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("API ENVIRONMENT")
-                        .font(AppTypography.micro)
-                        .tracking(0.8)
-                        .foregroundColor(colors.textMuted)
-
-                    Picker("Server", selection: $useLocalServer) {
-                        Text("Render Production").tag(false)
-                        Text("Local Simulator").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: useLocalServer) { isLocal in
-                        if isLocal {
-                            APIService.shared.useLocalSimulator()
-                        } else {
-                            APIService.shared.useProduction()
-                        }
-                    }
-
-                    Text(APIService.shared.baseURL)
-                        .font(.caption2)
-                        .foregroundColor(colors.textMuted)
                 }
                 .elevatedCard(colors: colors, padding: 16)
 

@@ -27,32 +27,20 @@ public final class APIService: @unchecked Sendable {
     public static let shared = APIService()
 
     public static let productionURL = "https://nepaladvocate.onrender.com/api"
-    public static let localSimulatorURL = "http://localhost:3000/api"
     public static let firebaseAPIKey = "AIzaSyBxNcvk5ehXNtlbGKQLCRDTyQUic_Ielpo"
     private static let firebaseIdentityBaseURL = "https://identitytoolkit.googleapis.com/v1"
 
-    private let baseURLKey = "nepal_advocate_api_base_url_v2"
     private let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
-    public var baseURL: String {
-        didSet {
-            UserDefaults.standard.set(baseURL, forKey: baseURLKey)
-        }
-    }
+    public let baseURL: String = APIService.productionURL
 
     public var authToken: String?
 
     private init() {
-        // Clear legacy cached URLs (e.g. old nepal-advocate.onrender.com)
         UserDefaults.standard.removeObject(forKey: "nepal_advocate_api_base_url")
-        let saved = UserDefaults.standard.string(forKey: baseURLKey)
-        if let saved, !saved.contains("nepal-advocate.onrender.com") {
-            self.baseURL = saved
-        } else {
-            self.baseURL = APIService.productionURL
-        }
+        UserDefaults.standard.removeObject(forKey: "nepal_advocate_api_base_url_v2")
 
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 65
@@ -70,21 +58,6 @@ public final class APIService: @unchecked Sendable {
         req.httpMethod = "GET"
         req.timeoutInterval = 65
         _ = try? await session.data(for: req)
-    }
-
-    public func setBaseURL(_ url: String) {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            baseURL = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
-        }
-    }
-
-    public func useLocalSimulator() {
-        baseURL = APIService.localSimulatorURL
-    }
-
-    public func useProduction() {
-        baseURL = APIService.productionURL
     }
 
     // MARK: - Core Request Runner

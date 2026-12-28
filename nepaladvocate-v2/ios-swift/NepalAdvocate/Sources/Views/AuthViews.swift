@@ -12,8 +12,6 @@ public struct LoginView: View {
 
     @State private var email: String = ""
     @State private var password: String = ""
-    @State private var showServerConfig: Bool = false
-    @State private var useLocalServer: Bool = APIService.shared.baseURL == APIService.localSimulatorURL
     @State private var appeared: Bool = false
 
     public init() {}
@@ -163,49 +161,6 @@ public struct LoginView: View {
                         Text("Create Account")
                             .font(.subheadline.weight(.bold))
                             .foregroundColor(colors.accent)
-                    }
-                }
-                .padding(.top, 2)
-
-                // Compact Server Environment Switcher
-                VStack(spacing: 8) {
-                    Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                            showServerConfig.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(useLocalServer ? colors.warning : colors.success)
-                                .frame(width: 6, height: 6)
-                            Text(useLocalServer ? "Local Simulator" : "Production API")
-                                .font(.caption.weight(.medium))
-                            Image(systemName: showServerConfig ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                        }
-                        .foregroundColor(colors.textMuted)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(colors.cardBackground)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(colors.cardBorder, lineWidth: 1))
-                    }
-
-                    if showServerConfig {
-                        Picker("API Server", selection: $useLocalServer) {
-                            Text("Production").tag(false)
-                            Text("Localhost").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .onChange(of: useLocalServer) { isLocal in
-                            if isLocal {
-                                APIService.shared.useLocalSimulator()
-                            } else {
-                                APIService.shared.useProduction()
-                            }
-                        }
-                        .padding(.horizontal, 24)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
                 }
                 .padding(.top, 2)
