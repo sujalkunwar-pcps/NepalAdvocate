@@ -224,7 +224,7 @@ public final class APIService: @unchecked Sendable {
 
     public func initiateGoogleOAuth() async throws -> APIResponse<GoogleOAuthInitiateData> {
         try await request(
-            path: "/auth/google/initiate",
+            path: "/auth/google/initiate?platform=ios",
             method: "GET",
             requiresAuth: false
         )

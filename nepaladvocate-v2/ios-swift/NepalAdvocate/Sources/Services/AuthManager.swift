@@ -17,6 +17,9 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
     @Published public var errorMessage: String?
     @Published public var statusMessage: String?
     @Published public var pendingVerificationEmail: String?
+    @Published public var showAppleFallbackSheet: Bool = false
+    public var pendingAppleFallbackRole: String = "CLIENT"
+    public var pendingAppleFallbackLawyerDetails: GoogleLawyerRegistration? = nil
     @Published public var biometricEnabled: Bool = false {
         didSet {
             guard !isInitializingBiometrics else { return }
@@ -269,34 +272,23 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
                 return false
             }
 
-            // Route Google OAuth idToken through Firebase accounts:signInWithIdp, then exchange with POST /api/auth/google
             let normalizedRole = role.uppercased() == "LAWYER" ? "LAWYER" : "CLIENT"
-            if let googleIdToken = pollData.idToken, !googleIdToken.isEmpty {
-                var exchangedToken = googleIdToken
-                var fbEmail = pollData.user?.email
-                var fbName = pollData.user?.fullName
-                var fbPicture = pollData.user?.profilePicture
-                var firebaseIdToken: String?
+            if normalizedRole == "CLIENT",
+               let token = pollData.token, !token.isEmpty,
+               let user = pollData.user {
+                persistSession(token: token, user: user, firebaseIdToken: pollData.idToken)
+                return true
+            }
 
-                if let fbResponse = try? await APIService.shared.firebaseSignInWithIdp(
-                    providerId: "google.com",
-                    idToken: googleIdToken
-                ) {
-                    exchangedToken = fbResponse.idToken
-                    firebaseIdToken = fbResponse.idToken
-                    fbEmail = fbResponse.email ?? fbEmail
-                    fbName = fbResponse.displayName ?? fbResponse.fullName ?? fbName
-                    fbPicture = fbResponse.photoUrl ?? fbPicture
-                }
-
+            if let firebaseIdToken = pollData.idToken, !firebaseIdToken.isEmpty {
                 let authResponse = try await APIService.shared.googleAuth(
                     GoogleAuthRequest(
-                        idToken: exchangedToken,
-                        credential: exchangedToken,
-                        email: fbEmail,
-                        name: fbName,
+                        idToken: firebaseIdToken,
+                        credential: firebaseIdToken,
+                        email: pollData.user?.email,
+                        name: pollData.user?.fullName,
                         role: normalizedRole,
-                        picture: fbPicture,
+                        picture: pollData.user?.profilePicture,
                         barLicenseNumber: normalizedRole == "LAWYER" ? lawyerDetails?.barLicenseNumber : nil,
                         specialization: normalizedRole == "LAWYER" ? lawyerDetails?.specialization : nil,
                         experience: normalizedRole == "LAWYER" ? lawyerDetails?.experience : nil,
@@ -413,7 +405,22 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
 
         switch result {
         case .failure(let error):
-            if let authError = error as? ASAuthorizationError, authError.code == .canceled {
+            if let authError = error as? ASAuthorizationError {
+                if authError.code == .canceled {
+                    return false
+                }
+                if authError.code == .unknown || (error as NSError).code == 1000 {
+                    // Sideloaded IPA builds without com.apple.developer.applesignin entitlement throw Error 1000.
+                    // Never surface raw error 1000; open the in-app Apple ID email/Firebase fallback instead.
+                    pendingAppleFallbackRole = role
+                    pendingAppleFallbackLawyerDetails = lawyerDetails
+                    showAppleFallbackSheet = true
+                    return false
+                }
+            } else if (error as NSError).code == 1000 {
+                pendingAppleFallbackRole = role
+                pendingAppleFallbackLawyerDetails = lawyerDetails
+                showAppleFallbackSheet = true
                 return false
             }
             errorMessage = error.localizedDescription
@@ -483,6 +490,66 @@ public final class AuthManager: NSObject, ObservableObject, ASWebAuthenticationP
                 errorMessage = error.localizedDescription
                 return false
             }
+        }
+    }
+
+    public func signInWithAppleFallbackEmail(
+        email: String,
+        password: String,
+        fullName: String? = nil,
+        isSignUp: Bool = false
+    ) async -> Bool {
+        clearMessages()
+        isLoading = true
+        defer { isLoading = false }
+
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedRole = pendingAppleFallbackRole.uppercased() == "LAWYER" ? "LAWYER" : "CLIENT"
+        let lawyerDetails = pendingAppleFallbackLawyerDetails
+
+        do {
+            let fbResponse: FirebaseAuthResponse
+            if isSignUp {
+                fbResponse = try await APIService.shared.firebaseSignUp(
+                    email: trimmedEmail,
+                    password: password,
+                    displayName: fullName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            } else {
+                fbResponse = try await APIService.shared.firebaseSignInWithPassword(
+                    email: trimmedEmail,
+                    password: password
+                )
+            }
+
+            let authResponse = try await APIService.shared.googleAuth(
+                GoogleAuthRequest(
+                    idToken: fbResponse.idToken,
+                    credential: fbResponse.idToken,
+                    email: fbResponse.email ?? trimmedEmail,
+                    name: fullName ?? fbResponse.displayName ?? fbResponse.fullName,
+                    role: normalizedRole,
+                    barLicenseNumber: normalizedRole == "LAWYER" ? lawyerDetails?.barLicenseNumber : nil,
+                    specialization: normalizedRole == "LAWYER" ? lawyerDetails?.specialization : nil,
+                    experience: normalizedRole == "LAWYER" ? lawyerDetails?.experience : nil,
+                    hourlyRate: normalizedRole == "LAWYER" ? lawyerDetails?.hourlyRate : nil,
+                    officeLocation: normalizedRole == "LAWYER" ? lawyerDetails?.officeLocation : nil,
+                    bio: normalizedRole == "LAWYER" ? lawyerDetails?.bio : nil
+                )
+            )
+            if let data = authResponse.data, let token = data.token, let user = data.user {
+                showAppleFallbackSheet = false
+                persistSession(token: token, user: user, firebaseIdToken: fbResponse.idToken)
+                return true
+            }
+            errorMessage = authResponse.message ?? "Unable to complete Apple ID sign-in."
+            return false
+        } catch let error as APIError {
+            errorMessage = error.errorDescription
+            return false
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 

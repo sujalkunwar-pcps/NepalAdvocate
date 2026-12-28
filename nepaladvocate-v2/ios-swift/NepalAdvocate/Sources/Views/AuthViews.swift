@@ -223,6 +223,10 @@ public struct LoginView: View {
                 appeared = true
             }
         }
+        .sheet(isPresented: $authManager.showAppleFallbackSheet) {
+            AppleFallbackAuthSheet()
+                .environmentObject(authManager)
+        }
     }
 }
 
@@ -985,6 +989,132 @@ private struct AppleSignInButtonView: View {
         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
         .frame(height: 50)
         .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadiusButton, style: .continuous))
+    }
+}
+
+private struct AppleFallbackAuthSheet: View {
+    @EnvironmentObject private var authManager: AuthManager
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var email: String = ""
+    @State private var password: String = ""
+    @State private var fullName: String = ""
+    @State private var isSignUp: Bool = false
+
+    var body: some View {
+        let colors = AppTheme.colors(for: colorScheme)
+
+        NavigationView {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    VStack(spacing: 6) {
+                        Image(systemName: "apple.logo")
+                            .font(.system(size: 32, weight: .semibold))
+                            .foregroundColor(colors.textPrimary)
+                        Text("Continue with Apple ID")
+                            .font(.title3.weight(.bold))
+                            .foregroundColor(colors.textPrimary)
+                        Text("Native Apple Sign-In requires an App Store-signed build. Sign in with your Apple ID email below or continue with Google.")
+                            .font(.footnote)
+                            .foregroundColor(colors.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 8)
+
+                    if let error = authManager.errorMessage {
+                        AuthBanner(text: error, isError: true)
+                    }
+
+                    Picker("Mode", selection: $isSignUp) {
+                        Text("Sign In").tag(false)
+                        Text("Create Account").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+
+                    VStack(spacing: 12) {
+                        if isSignUp {
+                            AuthLabeledField(label: "Full Name") {
+                                AuthInputField(
+                                    icon: "person.fill",
+                                    placeholder: "Your full name",
+                                    text: $fullName,
+                                    keyboardType: .default,
+                                    contentType: .name
+                                )
+                            }
+                        }
+
+                        AuthLabeledField(label: "Apple ID Email") {
+                            AuthInputField(
+                                icon: "envelope.fill",
+                                placeholder: "you@icloud.com",
+                                text: $email,
+                                keyboardType: .emailAddress,
+                                contentType: .emailAddress
+                            )
+                        }
+
+                        AuthLabeledField(label: "Password") {
+                            AuthSecureInputField(
+                                icon: "lock.fill",
+                                placeholder: "Enter password",
+                                text: $password,
+                                contentType: .password
+                            )
+                        }
+
+                        Button {
+                            Task {
+                                await authManager.signInWithAppleFallbackEmail(
+                                    email: email,
+                                    password: password,
+                                    fullName: isSignUp ? fullName : nil,
+                                    isSignUp: isSignUp
+                                )
+                            }
+                        } label: {
+                            AuthPrimaryButtonLabel(
+                                title: isSignUp ? "Create Account" : "Sign In",
+                                isLoading: authManager.isLoading
+                            )
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                        .disabled(authManager.isLoading || email.isEmpty || password.isEmpty)
+                    }
+                    .elevatedCard(colors: colors, padding: 16)
+
+                    AuthDividerRow(text: "or")
+
+                    Button {
+                        let role = authManager.pendingAppleFallbackRole
+                        let details = authManager.pendingAppleFallbackLawyerDetails
+                        authManager.showAppleFallbackSheet = false
+                        Task {
+                            await authManager.signInWithGoogle(role: role, lawyerDetails: details)
+                        }
+                    } label: {
+                        GoogleAuthButtonLabel(
+                            title: "Continue with Google",
+                            isLoading: authManager.isLoading
+                        )
+                    }
+                    .buttonStyle(ScalePressButtonStyle())
+                    .disabled(authManager.isLoading)
+                }
+                .padding(AppTheme.spacingMD)
+            }
+            .background(AuthAmbientBackground(colors: colors))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        authManager.showAppleFallbackSheet = false
+                        dismiss()
+                    }
+                }
+            }
+        }
     }
 }
 
