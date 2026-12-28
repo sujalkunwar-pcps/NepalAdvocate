@@ -31,7 +31,7 @@ public final class APIService: @unchecked Sendable {
     public static let firebaseAPIKey = "AIzaSyBxNcvk5ehXNtlbGKQLCRDTyQUic_Ielpo"
     private static let firebaseIdentityBaseURL = "https://identitytoolkit.googleapis.com/v1"
 
-    private let baseURLKey = "nepal_advocate_api_base_url"
+    private let baseURLKey = "nepal_advocate_api_base_url_v2"
     private let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
@@ -45,15 +45,31 @@ public final class APIService: @unchecked Sendable {
     public var authToken: String?
 
     private init() {
+        // Clear legacy cached URLs (e.g. old nepal-advocate.onrender.com)
+        UserDefaults.standard.removeObject(forKey: "nepal_advocate_api_base_url")
         let saved = UserDefaults.standard.string(forKey: baseURLKey)
-        self.baseURL = saved ?? APIService.productionURL
+        if let saved, !saved.contains("nepal-advocate.onrender.com") {
+            self.baseURL = saved
+        } else {
+            self.baseURL = APIService.productionURL
+        }
 
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForRequest = 65
         config.timeoutIntervalForResource = 120
         self.session = URLSession(configuration: config)
         self.decoder = JSONDecoder()
         self.encoder = JSONEncoder()
+
+        Task { await self.warmUpServer() }
+    }
+
+    public func warmUpServer() async {
+        guard let url = URL(string: "\(baseURL)/health") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 65
+        _ = try? await session.data(for: req)
     }
 
     public func setBaseURL(_ url: String) {
