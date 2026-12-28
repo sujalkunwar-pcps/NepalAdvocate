@@ -1,4 +1,8 @@
 import SwiftUI
+import PhotosUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public struct ProfileView: View {
     @EnvironmentObject private var authManager: AuthManager
@@ -15,82 +19,88 @@ public struct ProfileView: View {
         let colors = AppTheme.colors(for: colorScheme)
         let user = authManager.currentUser
 
-        ScrollView {
+        ScrollView(showsIndicators: false) {
             VStack(spacing: AppTheme.spacingMD) {
-                // Identity Card
-                VStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [colors.gradientStart, colors.gradientEnd],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 82, height: 82)
-                        Text(user?.initials ?? "NA")
-                            .font(.title.bold())
-                            .foregroundColor(colors.textInverse)
+                // Hero Identity Card
+                VStack(spacing: 14) {
+                    AvatarBadgeView(
+                        imageURL: user?.profilePicture,
+                        initials: user?.initials ?? "NA",
+                        size: 92,
+                        isVerified: user?.isEmailVerified == true
+                    )
+
+                    VStack(spacing: 4) {
+                        Text(user?.fullName ?? "NepalAdvocate User")
+                            .font(AppTypography.title)
+                            .foregroundColor(colors.textPrimary)
+
+                        Text(user?.email ?? "")
+                            .font(.subheadline)
+                            .foregroundColor(colors.textSecondary)
                     }
-
-                    Text(user?.fullName ?? "NepalAdvocate User")
-                        .font(.title3.bold())
-                        .foregroundColor(colors.textPrimary)
-
-                    Text(user?.email ?? "")
-                        .font(.subheadline)
-                        .foregroundColor(colors.textSecondary)
 
                     HStack(spacing: 8) {
                         let isLawyer = user?.isLawyer ?? false
-                        Text(isLawyer ? "ADVOCATE" : "CLIENT")
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(isLawyer ? colors.roleBadgeLawyerBg : colors.roleBadgeClientBg)
-                            .foregroundColor(isLawyer ? colors.roleBadgeLawyerText : colors.roleBadgeClientText)
-                            .cornerRadius(AppTheme.cornerRadiusPill)
+                        StatusPillBadge(
+                            title: isLawyer ? "ADVOCATE" : "CLIENT",
+                            icon: isLawyer ? "scale.3d" : "person.fill",
+                            foreground: isLawyer ? colors.roleBadgeLawyerText : colors.roleBadgeClientText,
+                            background: isLawyer ? colors.roleBadgeLawyerBg : colors.roleBadgeClientBg
+                        )
 
                         if user?.isEmailVerified == true {
-                            Label("Email Verified", systemImage: "checkmark.seal.fill")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(colors.successSoft)
-                                .foregroundColor(colors.success)
-                                .cornerRadius(AppTheme.cornerRadiusPill)
+                            StatusPillBadge(
+                                title: "EMAIL VERIFIED",
+                                icon: "checkmark.seal.fill",
+                                foreground: colors.success,
+                                background: colors.successSoft
+                            )
                         }
                     }
 
                     Button {
                         showEditProfile = true
                     } label: {
-                        Label("Edit Profile", systemImage: "pencil")
+                        Label("Edit Profile & Photo", systemImage: "pencil")
                             .font(.subheadline.bold())
-                            .foregroundColor(colors.primary)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 9)
-                            .background(colors.primarySoft)
-                            .cornerRadius(AppTheme.cornerRadiusPill)
+                            .foregroundColor(colors.textInverse)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 10)
+                            .background(
+                                LinearGradient(
+                                    colors: [colors.gradientStart, colors.gradientEnd],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .clipShape(Capsule())
                     }
-                    .padding(.top, 4)
+                    .buttonStyle(ScalePressButtonStyle())
+                    .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(20)
-                .background(colors.cardBackground)
-                .cornerRadius(AppTheme.cornerRadiusCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: AppTheme.cornerRadiusCard)
-                        .stroke(colors.cardBorder, lineWidth: 1)
-                )
+                .elevatedCard(colors: colors, padding: 22)
+
+                // Account Info
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("ACCOUNT DETAILS")
+                        .font(AppTypography.micro)
+                        .tracking(0.8)
+                        .foregroundColor(colors.textMuted)
+
+                    ProfileRow(label: "Phone", value: (user?.phone?.isEmpty == false ? user?.phone : nil) ?? "Not set")
+                    ProfileRow(label: "Account Status", value: (user?.isActive ?? true) ? "Active" : "Inactive")
+                }
+                .elevatedCard(colors: colors, padding: 16)
 
                 // Lawyer Details Card (if advocate)
                 if let lp = user?.lawyerProfile {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Advocate Credentials")
-                            .font(.headline)
-                            .foregroundColor(colors.textPrimary)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("ADVOCATE CREDENTIALS")
+                            .font(AppTypography.micro)
+                            .tracking(0.8)
+                            .foregroundColor(colors.textMuted)
 
                         ProfileRow(label: "Specialization", value: lp.specialization)
                         ProfileRow(label: "Bar License", value: lp.barLicenseNumber ?? lp.barNumber ?? "—")
@@ -98,41 +108,31 @@ public struct ProfileView: View {
                         ProfileRow(label: "Hourly Rate", value: "NPR \(Int(lp.hourlyRate))")
                         ProfileRow(label: "Office", value: lp.officeLocation)
                     }
-                    .padding(16)
-                    .background(colors.cardBackground)
-                    .cornerRadius(AppTheme.cornerRadiusCard)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: AppTheme.cornerRadiusCard)
-                            .stroke(colors.cardBorder, lineWidth: 1)
-                    )
+                    .elevatedCard(colors: colors, padding: 16)
                 }
 
                 // Appearance Settings
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Appearance")
-                        .font(.headline)
-                        .foregroundColor(colors.textPrimary)
+                    Text("APPEARANCE")
+                        .font(AppTypography.micro)
+                        .tracking(0.8)
+                        .foregroundColor(colors.textMuted)
 
                     Picker("Theme", selection: $themeManager.mode) {
                         ForEach(AppThemeMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+                            Label(mode.displayName, systemImage: mode.iconName).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
                 }
-                .padding(16)
-                .background(colors.cardBackground)
-                .cornerRadius(AppTheme.cornerRadiusCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: AppTheme.cornerRadiusCard)
-                        .stroke(colors.cardBorder, lineWidth: 1)
-                )
+                .elevatedCard(colors: colors, padding: 16)
 
                 // API Environment
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("API Environment")
-                        .font(.headline)
-                        .foregroundColor(colors.textPrimary)
+                    Text("API ENVIRONMENT")
+                        .font(AppTypography.micro)
+                        .tracking(0.8)
+                        .foregroundColor(colors.textMuted)
 
                     Picker("Server", selection: $useLocalServer) {
                         Text("Render Production").tag(false)
@@ -151,13 +151,7 @@ public struct ProfileView: View {
                         .font(.caption2)
                         .foregroundColor(colors.textMuted)
                 }
-                .padding(16)
-                .background(colors.cardBackground)
-                .cornerRadius(AppTheme.cornerRadiusCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: AppTheme.cornerRadiusCard)
-                        .stroke(colors.cardBorder, lineWidth: 1)
-                )
+                .elevatedCard(colors: colors, padding: 16)
 
                 // Sign Out
                 Button(role: .destructive) {
@@ -169,8 +163,9 @@ public struct ProfileView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .background(colors.errorSoft)
-                        .cornerRadius(AppTheme.cornerRadiusButton)
+                        .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadiusButton, style: .continuous))
                 }
+                .buttonStyle(ScalePressButtonStyle())
             }
             .padding(AppTheme.spacingMD)
         }
@@ -224,11 +219,16 @@ public struct EditProfileSheet: View {
     @State private var experienceText: String = ""
     @State private var bio: String = ""
 
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedImageData: Data?
+    @State private var localPreviewDataURL: String?
+
     public init() {}
 
     public var body: some View {
         let colors = AppTheme.colors(for: colorScheme)
         let isLawyer = authManager.currentUser?.isLawyer ?? false
+        let displayImage = localPreviewDataURL ?? authManager.currentUser?.profilePicture
 
         NavigationStack {
             Form {
@@ -238,6 +238,25 @@ public struct EditProfileSheet: View {
                             .foregroundColor(colors.error)
                             .font(.footnote)
                     }
+                }
+
+                Section {
+                    VStack(spacing: 12) {
+                        AvatarBadgeView(
+                            imageURL: displayImage,
+                            initials: authManager.currentUser?.initials ?? "NA",
+                            size: 86,
+                            isVerified: authManager.currentUser?.isEmailVerified == true
+                        )
+
+                        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                            Label("Choose Profile Photo", systemImage: "photo.on.rectangle.angled")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(colors.accent)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
                 }
 
                 Section("Personal Information") {
@@ -273,6 +292,9 @@ public struct EditProfileSheet: View {
                     .disabled(authManager.isLoading)
                 }
             }
+            .onChange(of: selectedPhotoItem) { newItem in
+                Task { await loadPickedPhoto(newItem) }
+            }
             .onAppear {
                 authManager.clearMessages()
                 if let user = authManager.currentUser {
@@ -291,7 +313,27 @@ public struct EditProfileSheet: View {
         }
     }
 
+    private func loadPickedPhoto(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        if let rawData = try? await item.loadTransferable(type: Data.self) {
+            #if canImport(UIKit)
+            if let uiImage = UIImage(data: rawData),
+               let jpeg = uiImage.jpegData(compressionQuality: 0.78) {
+                selectedImageData = jpeg
+                localPreviewDataURL = "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
+                return
+            }
+            #endif
+            selectedImageData = rawData
+        }
+    }
+
     private func save() async {
+        if let imageData = selectedImageData {
+            let avatarOk = await authManager.uploadAvatar(imageData: imageData)
+            if !avatarOk { return }
+        }
+
         let isLawyer = authManager.currentUser?.isLawyer ?? false
         let payload = UpdateProfileRequest(
             firstName: firstName.isEmpty ? nil : firstName,

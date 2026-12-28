@@ -1,16 +1,33 @@
 import SwiftUI
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public struct DocumentsView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedSegment: Int = 0
+    @State private var searchText: String = ""
     @State private var documents: [DocumentItem] = []
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
     @State private var showCreateSheet: Bool = false
+    @State private var showFileImporter: Bool = false
+    @State private var isUploading: Bool = false
     @State private var previewDocument: DocumentItem?
 
     public init() {}
+
+    private var filteredDocuments: [DocumentItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return documents }
+        return documents.filter { doc in
+            doc.title.lowercased().contains(query) ||
+            doc.category.lowercased().contains(query) ||
+            (doc.titleNepali?.lowercased().contains(query) ?? false)
+        }
+    }
 
     public var body: some View {
         let colors = AppTheme.colors(for: colorScheme)
@@ -25,18 +42,21 @@ public struct DocumentsView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal, AppTheme.spacingMD)
                 .padding(.vertical, 10)
+                .background(colors.surface)
                 .onChange(of: selectedSegment) { _ in
                     Task { await fetchDocuments() }
                 }
 
-                ScrollView {
+                Divider().background(colors.divider)
+
+                ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 12) {
                         if isLoading && documents.isEmpty {
-                            ProgressView("Loading documents...")
-                                .padding(.top, 48)
+                            ProgressView("Loading legal vault...")
+                                .padding(.top, 56)
                         } else if let errorMessage, documents.isEmpty {
-                            VStack(spacing: 10) {
-                                Image(systemName: "exclamationmark.triangle")
+                            VStack(spacing: 12) {
+                                Image(systemName: "exclamationmark.triangle.fill")
                                     .font(.largeTitle)
                                     .foregroundColor(colors.warning)
                                 Text(errorMessage)
@@ -48,29 +68,37 @@ public struct DocumentsView: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                             }
-                            .padding(.top, 48)
-                        } else if documents.isEmpty {
-                            VStack(spacing: 10) {
-                                Image(systemName: "doc.text.magnifyingglass")
-                                    .font(.largeTitle)
-                                    .foregroundColor(colors.textMuted)
-                                Text("No Documents Yet")
-                                    .font(.headline)
+                            .padding(.top, 56)
+                        } else if filteredDocuments.isEmpty {
+                            VStack(spacing: 12) {
+                                ZStack {
+                                    Circle()
+                                        .fill(colors.primarySoft)
+                                        .frame(width: 64, height: 64)
+                                    Image(systemName: "doc.text.magnifyingglass")
+                                        .font(.title2)
+                                        .foregroundColor(colors.primary)
+                                }
+                                Text(searchText.isEmpty ? "No Documents Yet" : "No Matching Documents")
+                                    .font(AppTypography.headline)
                                     .foregroundColor(colors.textPrimary)
-                                Text("Tap + to save a legal note, contract draft, or case document.")
+                                Text(searchText.isEmpty
+                                     ? "Tap + to save a legal note, contract draft, or case document."
+                                     : "Try a different title or category keyword.")
                                     .font(.caption)
                                     .foregroundColor(colors.textSecondary)
                                     .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 24)
                             }
-                            .padding(.top, 56)
+                            .padding(.top, 64)
                         } else {
-                            ForEach(documents) { doc in
+                            ForEach(filteredDocuments) { doc in
                                 Button {
                                     previewDocument = doc
                                 } label: {
                                     DocumentCard(document: doc)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ScalePressButtonStyle())
                             }
                         }
                     }
@@ -82,15 +110,38 @@ public struct DocumentsView: View {
             }
             .background(colors.background.ignoresSafeArea())
             .navigationTitle("Legal Vault")
+            .searchable(text: $searchText, prompt: "Search documents or categories...")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showCreateSheet = true
+                    Menu {
+                        Button {
+                            showCreateSheet = true
+                        } label: {
+                            Label("New Legal Note", systemImage: "square.and.pencil")
+                        }
+                        Button {
+                            showFileImporter = true
+                        } label: {
+                            Label("Upload File (PDF / Image)", systemImage: "arrow.up.doc")
+                        }
                     } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title3)
+                        if isUploading {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.title3)
+                                .foregroundColor(colors.primary)
+                        }
                     }
+                    .disabled(isUploading)
                 }
+            }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.pdf, .plainText, .image, .data],
+                allowsMultipleSelection: false
+            ) { result in
+                Task { await handleFileImport(result) }
             }
             .task {
                 if documents.isEmpty {
@@ -126,27 +177,74 @@ public struct DocumentsView: View {
             errorMessage = error.localizedDescription
         }
     }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) async {
+        switch result {
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            isUploading = true
+            errorMessage = nil
+            defer { isUploading = false }
+
+            let granted = url.startAccessingSecurityScopedResource()
+            defer {
+                if granted {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            do {
+                let data = try Data(contentsOf: url)
+                let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                _ = try await APIService.shared.uploadDocument(
+                    fileData: data,
+                    filename: url.lastPathComponent,
+                    mimeType: mimeType,
+                    title: url.deletingPathExtension().lastPathComponent,
+                    category: "Contracts",
+                    folderType: "MY_VAULT"
+                )
+                await fetchDocuments()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
 }
 
 private struct DocumentCard: View {
     @Environment(\.colorScheme) private var colorScheme
     let document: DocumentItem
 
+    private var categoryIcon: String {
+        switch document.category.lowercased() {
+        case "contracts": return "doc.text.fill"
+        case "identity": return "person.text.rectangle.fill"
+        case "court forms": return "building.columns.fill"
+        case "tax docs": return "banknote.fill"
+        case "statutes": return "book.closed.fill"
+        default: return "doc.fill"
+        }
+    }
+
     var body: some View {
         let colors = AppTheme.colors(for: colorScheme)
 
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(colors.primarySoft)
-                    .frame(width: 46, height: 46)
-                Image(systemName: document.isTemplate == true ? "doc.on.doc.fill" : "doc.text.fill")
+                    .frame(width: 48, height: 48)
+                Image(systemName: document.isTemplate == true ? "doc.on.doc.fill" : categoryIcon)
+                    .font(.title3)
                     .foregroundColor(colors.primary)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(document.title)
-                    .font(.subheadline.bold())
+                    .font(AppTypography.headline)
                     .foregroundColor(colors.textPrimary)
                     .lineLimit(1)
 
@@ -158,13 +256,11 @@ private struct DocumentCard: View {
                 }
 
                 HStack(spacing: 8) {
-                    Text(document.category)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(colors.primarySoft)
-                        .foregroundColor(colors.primary)
-                        .cornerRadius(AppTheme.cornerRadiusPill)
+                    StatusPillBadge(
+                        title: document.category.uppercased(),
+                        foreground: colors.primary,
+                        background: colors.primarySoft
+                    )
 
                     Text(document.fileSize)
                         .font(.caption2)
@@ -174,27 +270,19 @@ private struct DocumentCard: View {
 
             Spacer()
 
-            VStack(alignment: .trailing, spacing: 6) {
-                Text(document.status)
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(colors.successSoft)
-                    .foregroundColor(colors.success)
-                    .cornerRadius(AppTheme.cornerRadiusPill)
+            VStack(alignment: .trailing, spacing: 8) {
+                StatusPillBadge(
+                    title: document.status.uppercased(),
+                    foreground: colors.success,
+                    background: colors.successSoft
+                )
 
                 Image(systemName: "chevron.right")
-                    .font(.caption2)
+                    .font(.caption2.bold())
                     .foregroundColor(colors.textMuted)
             }
         }
-        .padding(14)
-        .background(colors.cardBackground)
-        .cornerRadius(AppTheme.cornerRadiusCard)
-        .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.cornerRadiusCard)
-                .stroke(colors.cardBorder, lineWidth: 1)
-        )
+        .elevatedCard(colors: colors, padding: 14)
     }
 }
 
@@ -204,19 +292,49 @@ public struct DocumentPreviewSheet: View {
 
     public let document: DocumentItem
 
+    @State private var readerFontSize: CGFloat = 15
+    @State private var copied: Bool = false
+
     public init(document: DocumentItem) {
         self.document = document
+    }
+
+    private var documentBodyText: String {
+        document.textContent ?? document.contentSnippet ?? "No text preview available for this document."
     }
 
     public var body: some View {
         let colors = AppTheme.colors(for: colorScheme)
 
         NavigationStack {
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: AppTheme.spacingMD) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    // Header Card
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            StatusPillBadge(
+                                title: document.category.uppercased(),
+                                icon: "tag.fill",
+                                foreground: colors.primary,
+                                background: colors.primarySoft
+                            )
+
+                            StatusPillBadge(
+                                title: document.status.uppercased(),
+                                icon: "checkmark.seal.fill",
+                                foreground: colors.success,
+                                background: colors.successSoft
+                            )
+
+                            Spacer()
+
+                            Text(document.fileSize)
+                                .font(.caption2.bold())
+                                .foregroundColor(colors.textMuted)
+                        }
+
                         Text(document.title)
-                            .font(.title3.bold())
+                            .font(AppTypography.title)
                             .foregroundColor(colors.textPrimary)
 
                         if let titleNepali = document.titleNepali, !titleNepali.isEmpty {
@@ -224,47 +342,70 @@ public struct DocumentPreviewSheet: View {
                                 .font(.subheadline)
                                 .foregroundColor(colors.textSecondary)
                         }
+                    }
+                    .elevatedCard(colors: colors, padding: 16)
 
-                        HStack(spacing: 8) {
-                            Label(document.category, systemImage: "tag.fill")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(colors.primarySoft)
-                                .foregroundColor(colors.primary)
-                                .cornerRadius(AppTheme.cornerRadiusPill)
+                    // Interactive Reader Controls
+                    HStack(spacing: 10) {
+                        Text("DOCUMENT READER")
+                            .font(AppTypography.micro)
+                            .tracking(0.8)
+                            .foregroundColor(colors.textMuted)
 
-                            Text(document.status)
+                        Spacer()
+
+                        HStack(spacing: 4) {
+                            Button {
+                                readerFontSize = max(12, readerFontSize - 1)
+                            } label: {
+                                Text("A-")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(colors.cardBackground)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+
+                            Button {
+                                readerFontSize = min(22, readerFontSize + 1)
+                            } label: {
+                                Text("A+")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(colors.cardBackground)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                        .foregroundColor(colors.textPrimary)
+
+                        Button {
+                            #if canImport(UIKit)
+                            UIPasteboard.general.string = "\(document.title)\n\n\(documentBodyText)"
+                            #endif
+                            withAnimation { copied = true }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                                withAnimation { copied = false }
+                            }
+                        } label: {
+                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                                 .font(.caption.bold())
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(colors.successSoft)
-                                .foregroundColor(colors.success)
-                                .cornerRadius(AppTheme.cornerRadiusPill)
+                                .padding(.vertical, 5)
+                                .background(copied ? colors.successSoft : colors.primarySoft)
+                                .foregroundColor(copied ? colors.success : colors.primary)
+                                .clipShape(Capsule())
                         }
                     }
 
-                    Divider().background(colors.divider)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Document Content")
-                            .font(.subheadline.bold())
-                            .foregroundColor(colors.textPrimary)
-
-                        let bodyText = document.textContent ?? document.contentSnippet ?? "No text preview available for this document."
-                        Text(bodyText)
-                            .font(.body)
-                            .foregroundColor(colors.textSecondary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                            .background(colors.cardBackground)
-                            .cornerRadius(AppTheme.cornerRadiusCard)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: AppTheme.cornerRadiusCard)
-                                    .stroke(colors.cardBorder, lineWidth: 1)
-                            )
-                    }
+                    // Paper Reader Card
+                    Text(documentBodyText)
+                        .font(.system(size: readerFontSize))
+                        .lineSpacing(5)
+                        .foregroundColor(colors.textPrimary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .elevatedCard(colors: colors, padding: 18)
 
                     if let downloadUrl = document.downloadUrl, let url = URL(string: downloadUrl) {
                         Link(destination: url) {
@@ -273,21 +414,27 @@ public struct DocumentPreviewSheet: View {
                                 .foregroundColor(colors.textInverse)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .background(colors.primary)
-                                .cornerRadius(AppTheme.cornerRadiusButton)
+                                .background(
+                                    LinearGradient(
+                                        colors: [colors.gradientStart, colors.gradientEnd],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadiusButton, style: .continuous))
                         }
                     }
 
                     ShareLink(
-                        item: "\(document.title)\n\n\(document.textContent ?? document.contentSnippet ?? "")"
+                        item: "\(document.title)\n\n\(documentBodyText)"
                     ) {
                         Label("Share Document Text", systemImage: "square.and.arrow.up")
                             .font(.subheadline.bold())
                             .foregroundColor(colors.primary)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, 13)
                             .background(colors.primarySoft)
-                            .cornerRadius(AppTheme.cornerRadiusButton)
+                            .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadiusButton, style: .continuous))
                     }
                 }
                 .padding(AppTheme.spacingMD)
@@ -317,7 +464,7 @@ private struct CreateDocumentSheet: View {
     @State private var isSaving: Bool = false
     @State private var errorMessage: String?
 
-    private let categories = ["Contracts", "Property", "Affidavit", "Court Filing", "Employment", "Other"]
+    private let categories = ["Contracts", "Identity", "Court Forms", "Tax Docs", "Statutes"]
 
     var body: some View {
         let colors = AppTheme.colors(for: colorScheme)
@@ -344,7 +491,7 @@ private struct CreateDocumentSheet: View {
 
                 Section("Content / Legal Notes") {
                     TextEditor(text: $textContent)
-                        .frame(minHeight: 160)
+                        .frame(minHeight: 180)
                 }
             }
             .navigationTitle("New Document")
@@ -384,6 +531,41 @@ private struct CreateDocumentSheet: View {
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) async {
+        switch result {
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            isUploading = true
+            errorMessage = nil
+            defer { isUploading = false }
+
+            let granted = url.startAccessingSecurityScopedResource()
+            defer {
+                if granted {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            do {
+                let data = try Data(contentsOf: url)
+                let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                _ = try await APIService.shared.uploadDocument(
+                    fileData: data,
+                    filename: url.lastPathComponent,
+                    mimeType: mimeType,
+                    title: url.deletingPathExtension().lastPathComponent,
+                    category: "Contracts",
+                    folderType: "MY_VAULT"
+                )
+                await fetchDocuments()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

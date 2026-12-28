@@ -1,10 +1,20 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public struct MainTabView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: Int = 0
 
-    public init() {}
+    public init() {
+        #if canImport(UIKit)
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+        #endif
+    }
 
     public var body: some View {
         let colors = AppTheme.colors(for: colorScheme)
@@ -12,13 +22,13 @@ public struct MainTabView: View {
         TabView(selection: $selectedTab) {
             DashboardView(selectedTab: $selectedTab)
                 .tabItem {
-                    Label("Home", systemImage: "house.fill")
+                    Label("Home", systemImage: selectedTab == 0 ? "house.fill" : "house")
                 }
                 .tag(0)
 
             LawyersView()
                 .tabItem {
-                    Label("Lawyers", systemImage: "person.2.fill")
+                    Label("Advocates", systemImage: selectedTab == 1 ? "person.2.fill" : "person.2")
                 }
                 .tag(1)
 
@@ -30,16 +40,17 @@ public struct MainTabView: View {
 
             DocumentsView()
                 .tabItem {
-                    Label("Vault", systemImage: "doc.text.fill")
+                    Label("Vault", systemImage: selectedTab == 3 ? "folder.fill" : "folder")
                 }
                 .tag(3)
 
             ConsultationsView()
                 .tabItem {
-                    Label("Bookings", systemImage: "calendar")
+                    Label("Bookings", systemImage: selectedTab == 4 ? "calendar.badge.clock" : "calendar")
                 }
                 .tag(4)
         }
         .tint(colors.primary)
+        .animation(.easeInOut(duration: 0.18), value: selectedTab)
     }
 }
