@@ -1140,12 +1140,12 @@ setInterval(() => {
 
 export const initiateGoogleOAuth = async (req: Request, res: Response) => {
   try {
+    const protocol =
+      (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() ||
+      req.protocol ||
+      'http';
     const host = req.get('host') || `localhost:${config.port}`;
-    const hostIp = host.split(':')[0] || 'localhost';
-    let callbackUrl = 'https://auth.expo.io/@suzza/nepal-advocate';
-    if (host.includes('localhost') || host.includes('127.0.0.1')) {
-      callbackUrl = `http://localhost:${config.port}/api/auth/google/callback`;
-    }
+    const platform = typeof req.query.platform === 'string' ? req.query.platform.toLowerCase() : '';
 
     const state = `mob_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     pendingGoogleSessions.set(state, {
@@ -1153,6 +1153,22 @@ export const initiateGoogleOAuth = async (req: Request, res: Response) => {
       status: 'PENDING',
       createdAt: Date.now(),
     });
+
+    // Native iOS (ASWebAuthenticationSession) or deployments without GOOGLE_CLIENT_SECRET
+    // must use the Firebase JS SDK OAuth page instead of auth.expo.io.
+    if (platform === 'ios' || !config.googleClientSecret) {
+      const authUrl = `${protocol}://${host}/api/auth/firebase-oauth?provider=google&state=${encodeURIComponent(state)}`;
+      return res.json({
+        success: true,
+        data: {
+          authUrl,
+          state,
+          callbackUrl: 'nepaladvocate://oauth-callback',
+        },
+      });
+    }
+
+    const callbackUrl = `${protocol}://${host}/api/auth/google/callback`;
 
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
       `client_id=${encodeURIComponent(config.googleClientId)}&` +
@@ -1483,6 +1499,267 @@ export const handleGoogleOAuthCallback = async (req: Request, res: Response) => 
   }
 };
 
+export const serveFirebaseOAuthPage = async (req: Request, res: Response) => {
+  const rawProvider = typeof req.query.provider === 'string' ? req.query.provider.toLowerCase() : 'google';
+  const provider = rawProvider === 'apple' ? 'apple' : 'google';
+  const rawState =
+    typeof req.query.state === 'string' && req.query.state.trim().length > 0
+      ? req.query.state.trim()
+      : `mob_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+  if (!pendingGoogleSessions.has(rawState)) {
+    pendingGoogleSessions.set(rawState, {
+      state: rawState,
+      status: 'PENDING',
+      createdAt: Date.now(),
+    });
+  }
+
+  const firebaseConfigJson = JSON.stringify({
+    apiKey: config.firebase.apiKey,
+    authDomain: config.firebase.authDomain,
+    projectId: config.firebase.projectId,
+    storageBucket: config.firebase.storageBucket,
+    messagingSenderId: config.firebase.messagingSenderId,
+    appId: config.firebase.appId,
+  });
+
+  const providerLabel = provider === 'apple' ? 'Apple' : 'Google';
+  const callbackDeepLink = `nepaladvocate://oauth-callback?state=${encodeURIComponent(rawState)}`;
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in with ${escapeHtml(providerLabel)} - NepalAdvocate</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%);
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 32px 24px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.28);
+      text-align: center;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: #ecfdf5;
+      color: #047857;
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #475569;
+    }
+    .spinner {
+      width: 28px;
+      height: 28px;
+      border: 3px solid #e2e8f0;
+      border-top-color: #047857;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 18px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 13px 18px;
+      border-radius: 12px;
+      border: none;
+      background: #047857;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .btn-secondary {
+      background: #f1f5f9;
+      color: #334155;
+    }
+    .error {
+      display: none;
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      text-align: left;
+      word-break: break-word;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">⚖️</div>
+    <h1 id="title">Connecting to ${escapeHtml(providerLabel)}...</h1>
+    <p id="status">Please wait while we securely sign you in to NepalAdvocate.</p>
+    <div id="spinner" class="spinner"></div>
+    <div id="error-box" class="error"></div>
+    <button id="signin-btn" class="btn hidden" type="button">Continue with ${escapeHtml(providerLabel)}</button>
+    <button id="popup-btn" class="btn btn-secondary hidden" type="button">Try Popup Sign-In</button>
+    <a id="return-btn" class="btn btn-secondary" href="${escapeHtml(callbackDeepLink)}">Return to NepalAdvocate</a>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      OAuthProvider,
+      signInWithRedirect,
+      getRedirectResult,
+      signInWithPopup,
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+
+    const firebaseConfig = ${firebaseConfigJson};
+    const providerName = ${JSON.stringify(provider)};
+    const oauthState = ${JSON.stringify(rawState)};
+    const callbackUrl = ${JSON.stringify(callbackDeepLink)};
+    const storageKey = 'na_firebase_oauth_' + oauthState;
+
+    const titleEl = document.getElementById('title');
+    const statusEl = document.getElementById('status');
+    const spinnerEl = document.getElementById('spinner');
+    const errorEl = document.getElementById('error-box');
+    const signinBtn = document.getElementById('signin-btn');
+    const popupBtn = document.getElementById('popup-btn');
+
+    function createProvider() {
+      if (providerName === 'apple') {
+        const appleProvider = new OAuthProvider('apple.com');
+        appleProvider.addScope('email');
+        appleProvider.addScope('name');
+        return appleProvider;
+      }
+      const googleProvider = new GoogleAuthProvider();
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
+      return googleProvider;
+    }
+
+    function showError(msg) {
+      spinnerEl.classList.add('hidden');
+      titleEl.textContent = 'Sign-In Needs Attention';
+      statusEl.textContent = 'You can retry below or return to the app.';
+      errorEl.textContent = msg;
+      errorEl.style.display = 'block';
+      signinBtn.classList.remove('hidden');
+      popupBtn.classList.remove('hidden');
+    }
+
+    async function completeSession(user) {
+      titleEl.textContent = 'Finishing Sign-In...';
+      statusEl.textContent = 'Verifying your account with NepalAdvocate...';
+      const idToken = await user.getIdToken();
+      const resp = await fetch('/api/auth/google/complete-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: oauthState, idToken }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json.success) {
+        throw new Error(json.message || 'Failed to complete session on server.');
+      }
+
+      sessionStorage.removeItem(storageKey);
+      spinnerEl.classList.add('hidden');
+      titleEl.textContent = 'Signed In!';
+      statusEl.textContent = 'Redirecting back to NepalAdvocate...';
+
+      try {
+        window.location.replace(callbackUrl);
+      } catch (e) {
+        window.location.href = callbackUrl;
+      }
+    }
+
+    async function startPopup() {
+      errorEl.style.display = 'none';
+      spinnerEl.classList.remove('hidden');
+      titleEl.textContent = 'Opening Sign-In...';
+      try {
+        const result = await signInWithPopup(auth, createProvider());
+        await completeSession(result.user);
+      } catch (err) {
+        showError(err && err.message ? err.message : 'Popup sign-in failed.');
+      }
+    }
+
+    async function startRedirect() {
+      errorEl.style.display = 'none';
+      spinnerEl.classList.remove('hidden');
+      try {
+        sessionStorage.setItem(storageKey, '1');
+        await signInWithRedirect(auth, createProvider());
+      } catch (err) {
+        // Fallback to popup when redirect cannot start
+        await startPopup();
+      }
+    }
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+
+    signinBtn.addEventListener('click', startRedirect);
+    popupBtn.addEventListener('click', startPopup);
+
+    (async () => {
+      try {
+        const redirectResult = await getRedirectResult(auth);
+        if (redirectResult && redirectResult.user) {
+          await completeSession(redirectResult.user);
+          return;
+        }
+        if (!sessionStorage.getItem(storageKey)) {
+          await startRedirect();
+          return;
+        }
+        // Redirect returned without a user (e.g. cancelled or storage blocked) — offer popup fallback
+        await startPopup();
+      } catch (err) {
+        showError(err && err.message ? err.message : 'Authentication failed.');
+      }
+    })();
+  </script>
+</body>
+</html>`);
+};
+
 export const serveOAuthRedirectPage = async (req: Request, res: Response) => {
   res.sendFile(path.resolve(__dirname, '../../public/oauth-redirect.html'));
 };
@@ -1537,7 +1814,19 @@ export const pollGoogleOAuthSession = async (req: Request, res: Response) => {
 
 export const completeGoogleOAuthSession = async (req: Request, res: Response) => {
   try {
-    const { state, idToken, accessToken } = req.body;
+    const {
+      state,
+      idToken,
+      accessToken,
+      role,
+      lawyerDetails,
+      barLicenseNumber,
+      specialization,
+      experience,
+      hourlyRate,
+      officeLocation,
+      bio,
+    } = req.body;
     if (!state) {
       return res.status(400).json({ success: false, message: 'State parameter required' });
     }
@@ -1547,19 +1836,65 @@ export const completeGoogleOAuthSession = async (req: Request, res: Response) =>
       return res.status(400).json({ success: false, message: 'ID Token or Access Token required' });
     }
 
-    const googleProfile = await GoogleAuthService.verifyGoogleToken(payload);
+    let googleProfile: {
+      googleId: string;
+      email: string;
+      firstName: string;
+      lastName: string;
+      picture?: string;
+    };
+
+    if (idToken && typeof idToken === 'string' && firebaseAdminAuth) {
+      try {
+        const decoded = await firebaseAdminAuth.verifyIdToken(idToken);
+        const decodedName = decoded.name || '';
+        const decodedEmail = (decoded.email || '').toLowerCase();
+        googleProfile = {
+          googleId: decoded.uid,
+          email: decodedEmail,
+          firstName: decodedName ? decodedName.split(' ')[0] : decodedEmail.split('@')[0] || 'User',
+          lastName: decodedName ? decodedName.split(' ').slice(1).join(' ') : 'User',
+          picture: decoded.picture,
+        };
+      } catch {
+        googleProfile = await GoogleAuthService.verifyGoogleToken(payload);
+      }
+    } else {
+      googleProfile = await GoogleAuthService.verifyGoogleToken(payload);
+    }
+
+    if (!googleProfile || !googleProfile.email) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid OAuth credentials or token received.',
+      });
+    }
+
     const email = googleProfile.email.toLowerCase();
+    const resolvedLawyerDetails = {
+      barLicenseNumber: lawyerDetails?.barLicenseNumber ?? barLicenseNumber,
+      specialization: lawyerDetails?.specialization ?? specialization,
+      experience: lawyerDetails?.experience ?? experience,
+      hourlyRate: lawyerDetails?.hourlyRate ?? hourlyRate,
+      officeLocation: lawyerDetails?.officeLocation ?? officeLocation,
+      bio: lawyerDetails?.bio ?? bio,
+    };
+    const hasBarLicense =
+      typeof resolvedLawyerDetails.barLicenseNumber === 'string' &&
+      resolvedLawyerDetails.barLicenseNumber.trim().length > 0;
+    const isLawyerRegistration = role === 'LAWYER' && hasBarLicense;
 
     let user = db.findUserByEmail(email);
     let lawyerProfile = null;
 
     if (!user) {
+      const assignedRole = isLawyerRegistration ? 'LAWYER' : 'CLIENT';
       user = {
         id: `usr_${Date.now()}`,
         email,
         firstName: googleProfile.firstName,
         lastName: googleProfile.lastName,
-        role: 'CLIENT',
+        role: assignedRole,
         googleId: googleProfile.googleId,
         profilePicture: googleProfile.picture,
         isActive: true,
@@ -1567,6 +1902,16 @@ export const completeGoogleOAuthSession = async (req: Request, res: Response) =>
         createdAt: new Date().toISOString(),
       };
       db.createUser(user);
+
+      if (assignedRole === 'LAWYER') {
+        const existingLawyer = db.lawyers.find((l) => l.email?.toLowerCase() === user!.email.toLowerCase());
+        if (existingLawyer) {
+          existingLawyer.userId = user.id;
+          lawyerProfile = existingLawyer;
+        } else {
+          lawyerProfile = db.createLawyer(buildLawyerInput(user, resolvedLawyerDetails));
+        }
+      }
     } else {
       if (!user.isActive) {
         return res.status(403).json({
@@ -1580,8 +1925,20 @@ export const completeGoogleOAuthSession = async (req: Request, res: Response) =>
           profilePicture: user.profilePicture || googleProfile.picture,
         });
       }
+      if (isLawyerRegistration && user.role !== 'LAWYER') {
+        user = db.updateUser(user.id, { role: 'LAWYER' }) || user;
+      }
       if (user.role === 'LAWYER') {
         lawyerProfile = db.findLawyerByUserId(user.id) || null;
+        if (!lawyerProfile) {
+          const existingLawyer = db.lawyers.find((l) => l.email?.toLowerCase() === user!.email.toLowerCase());
+          if (existingLawyer) {
+            existingLawyer.userId = user.id;
+            lawyerProfile = existingLawyer;
+          } else if (hasBarLicense) {
+            lawyerProfile = db.createLawyer(buildLawyerInput(user, resolvedLawyerDetails));
+          }
+        }
       }
     }
 

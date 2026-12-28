@@ -15,6 +15,7 @@ import {
   pollGoogleOAuthSession,
   completeGoogleOAuthSession,
   serveOAuthRedirectPage,
+  serveFirebaseOAuthPage,
 } from '../controllers/authController';
 import { authenticateToken } from '../middleware/authMiddleware';
 import { documentUpload } from '../middleware/uploadMiddleware';
@@ -28,6 +29,7 @@ router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
 router.post('/login', login);
 router.post('/google', googleAuth);
+router.get('/firebase-oauth', serveFirebaseOAuthPage);
 router.get('/google/initiate', initiateGoogleOAuth);
 router.get('/google/callback', handleGoogleOAuthCallback);
 router.get('/google/redirect', serveOAuthRedirectPage);
