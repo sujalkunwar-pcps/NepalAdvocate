@@ -107,6 +107,31 @@ public struct LoginView: View {
                         )
                     }
                     .disabled(authManager.isLoading || email.isEmpty || password.isEmpty)
+
+                    AuthDividerRow(text: "or continue with")
+
+                    VStack(spacing: 10) {
+                        Button {
+                            Task {
+                                await authManager.signInWithGoogle()
+                            }
+                        } label: {
+                            GoogleAuthButtonLabel(title: "Continue with Google", isLoading: authManager.isLoading)
+                        }
+                        .disabled(authManager.isLoading)
+
+                        Button {
+                            Task {
+                                await authManager.loginWithFirebase(
+                                    email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    password: password
+                                )
+                            }
+                        } label: {
+                            FirebaseAuthButtonLabel(title: "Sign In with Firebase", isLoading: authManager.isLoading)
+                        }
+                        .disabled(authManager.isLoading || email.isEmpty || password.isEmpty)
+                    }
                 }
                 .padding(20)
                 .background(colors.cardBackground)
@@ -315,6 +340,18 @@ public struct RegisterView: View {
                         AuthPrimaryButtonLabel(title: "Continue & Verify Email", isLoading: authManager.isLoading)
                     }
                     .disabled(authManager.isLoading)
+
+                    AuthDividerRow(text: "or register faster")
+
+                    Button {
+                        submitGoogleRegistration()
+                    } label: {
+                        GoogleAuthButtonLabel(
+                            title: role == "LAWYER" ? "Continue with Google (Advocate)" : "Continue with Google",
+                            isLoading: authManager.isLoading
+                        )
+                    }
+                    .disabled(authManager.isLoading)
                 }
                 .padding(18)
                 .background(colors.cardBackground)
@@ -378,6 +415,37 @@ public struct RegisterView: View {
 
         Task {
             await authManager.register(payload)
+        }
+    }
+
+    private func submitGoogleRegistration() {
+        localValidationError = nil
+        guard acceptedTerms else {
+            localValidationError = "Please accept the Terms of Service and Privacy Policy."
+            return
+        }
+
+        if role == "LAWYER" {
+            let trimmedLicense = barLicenseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedLicense.isEmpty else {
+                localValidationError = "Bar license number is required for advocates."
+                return
+            }
+            let details = GoogleLawyerRegistration(
+                barLicenseNumber: trimmedLicense,
+                specialization: specialization.isEmpty ? "Corporate & Civil Law" : specialization,
+                experience: Int(experienceText),
+                hourlyRate: Double(hourlyRateText),
+                officeLocation: officeLocation.isEmpty ? "Kathmandu, Nepal" : officeLocation,
+                bio: bio.isEmpty ? nil : bio
+            )
+            Task {
+                await authManager.signInWithGoogle(role: "LAWYER", lawyerDetails: details)
+            }
+        } else {
+            Task {
+                await authManager.signInWithGoogle(role: "CLIENT")
+            }
         }
     }
 }
@@ -774,5 +842,90 @@ private struct RoleOptionButton: View {
                     .stroke(isSelected ? colors.primary : colors.cardBorder, lineWidth: isSelected ? 1.5 : 1)
             )
         }
+    }
+}
+
+private struct AuthDividerRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let text: String
+
+    var body: some View {
+        let colors = AppTheme.colors(for: colorScheme)
+        HStack(spacing: 12) {
+            Rectangle()
+                .fill(colors.divider)
+                .frame(height: 1)
+            Text(text)
+                .font(.caption.weight(.medium))
+                .foregroundColor(colors.textMuted)
+                .fixedSize()
+            Rectangle()
+                .fill(colors.divider)
+                .frame(height: 1)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct GoogleAuthButtonLabel: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    let isLoading: Bool
+
+    var body: some View {
+        let colors = AppTheme.colors(for: colorScheme)
+        HStack(spacing: 10) {
+            if isLoading {
+                ProgressView()
+                    .tint(colors.primary)
+            } else {
+                ZStack {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 24, height: 24)
+                        .overlay(Circle().stroke(colors.cardBorder, lineWidth: 1))
+                    Text("G")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundColor(Color(red: 0.26, green: 0.52, blue: 0.96))
+                }
+            }
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(colors.textPrimary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 13)
+        .background(colors.inputBackground)
+        .cornerRadius(AppTheme.cornerRadiusButton)
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cornerRadiusButton)
+                .stroke(colors.cardBorder, lineWidth: 1)
+        )
+    }
+}
+
+private struct FirebaseAuthButtonLabel: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    let isLoading: Bool
+
+    var body: some View {
+        let colors = AppTheme.colors(for: colorScheme)
+        HStack(spacing: 8) {
+            Image(systemName: "flame.fill")
+                .font(.subheadline)
+                .foregroundColor(colors.warning)
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(colors.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 11)
+        .background(colors.warningSoft.opacity(0.45))
+        .cornerRadius(AppTheme.cornerRadiusButton)
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cornerRadiusButton)
+                .stroke(colors.warning.opacity(0.35), lineWidth: 1)
+        )
     }
 }

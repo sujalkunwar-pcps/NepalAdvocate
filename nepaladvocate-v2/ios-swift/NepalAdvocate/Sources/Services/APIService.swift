@@ -28,6 +28,8 @@ public final class APIService: @unchecked Sendable {
 
     public static let productionURL = "https://nepaladvocate.onrender.com/api"
     public static let localSimulatorURL = "http://localhost:3000/api"
+    public static let firebaseAPIKey = "AIzaSyBxNcvk5ehXNtlbGKQLCRDTyQUic_Ielpo"
+    private static let firebaseIdentityBaseURL = "https://identitytoolkit.googleapis.com/v1"
 
     private let baseURLKey = "nepal_advocate_api_base_url"
     private let session: URLSession
@@ -194,6 +196,289 @@ public final class APIService: @unchecked Sendable {
         try await request(path: "/auth/profile", method: "PATCH", body: payload)
     }
 
+    public func uploadAvatar(
+        imageData: Data,
+        filename: String = "avatar.jpg",
+        mimeType: String = "image/jpeg"
+    ) async throws -> APIResponse<AvatarUploadData> {
+        try await uploadMultipart(
+            path: "/auth/profile/avatar",
+            fieldName: "avatar",
+            fileData: imageData,
+            filename: filename,
+            mimeType: mimeType,
+            fields: [:]
+        )
+    }
+
+    // MARK: - Google & Firebase Auth Endpoints
+
+    public func googleAuth(_ payload: GoogleAuthRequest) async throws -> APIResponse<AuthData> {
+        try await request(
+            path: "/auth/google",
+            method: "POST",
+            body: payload,
+            requiresAuth: false
+        )
+    }
+
+    public func initiateGoogleOAuth() async throws -> APIResponse<GoogleOAuthInitiateData> {
+        try await request(
+            path: "/auth/google/initiate",
+            method: "GET",
+            requiresAuth: false
+        )
+    }
+
+    public func pollGoogleOAuthSession(state: String) async throws -> GoogleOAuthPollResponse {
+        let encodedState = state.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? state
+        guard let url = URL(string: "\(baseURL)/auth/google/poll/\(encodedState)") else {
+            throw APIError.invalidURL
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "GET"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch {
+            throw APIError.networkError(error)
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.serverError(statusCode: 0, message: "Invalid server response.")
+        }
+
+        do {
+            return try decoder.decode(GoogleOAuthPollResponse.self, from: data)
+        } catch {
+            if !(200...299).contains(httpResponse.statusCode) {
+                let fallback = String(data: data, encoding: .utf8) ?? "HTTP \(httpResponse.statusCode)"
+                throw APIError.serverError(statusCode: httpResponse.statusCode, message: fallback)
+            }
+            throw APIError.decodingError(error)
+        }
+    }
+
+    public func completeGoogleOAuthSession(
+        state: String,
+        idToken: String? = nil,
+        accessToken: String? = nil
+    ) async throws -> APIResponse<AuthData> {
+        struct CompleteBody: Codable {
+            let state: String
+            let idToken: String?
+            let accessToken: String?
+        }
+        return try await request(
+            path: "/auth/google/complete-session",
+            method: "POST",
+            body: CompleteBody(state: state, idToken: idToken, accessToken: accessToken),
+            requiresAuth: false
+        )
+    }
+
+    // MARK: - Firebase Auth REST API
+
+    public func firebaseSignInWithPassword(email: String, password: String) async throws -> FirebaseAuthResponse {
+        try await firebaseRequest(
+            endpoint: "accounts:signInWithPassword",
+            body: [
+                "email": email,
+                "password": password,
+                "returnSecureToken": true
+            ]
+        )
+    }
+
+    public func firebaseSignUp(email: String, password: String, displayName: String? = nil) async throws -> FirebaseAuthResponse {
+        let authResponse = try await firebaseRequest(
+            endpoint: "accounts:signUp",
+            body: [
+                "email": email,
+                "password": password,
+                "returnSecureToken": true
+            ]
+        )
+        if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty {
+            _ = try? await firebaseRequest(
+                endpoint: "accounts:update",
+                body: [
+                    "idToken": authResponse.idToken,
+                    "displayName": displayName,
+                    "returnSecureToken": true
+                ]
+            )
+        }
+        return authResponse
+    }
+
+    public func firebaseSendPasswordReset(email: String) async throws {
+        struct OobBody: Codable {
+            let requestType: String
+            let email: String
+        }
+        guard let url = URL(string: "\(APIService.firebaseIdentityBaseURL)/accounts:sendOobCode?key=\(APIService.firebaseAPIKey)") else {
+            throw APIError.invalidURL
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.httpBody = try encoder.encode(OobBody(requestType: "PASSWORD_RESET", email: email))
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch {
+            throw APIError.networkError(error)
+        }
+
+        if let httpResponse = response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
+            throw APIError.serverError(
+                statusCode: httpResponse.statusCode,
+                message: parseFirebaseErrorMessage(from: data) ?? "Firebase password reset failed."
+            )
+        }
+    }
+
+    private func firebaseRequest(endpoint: String, body: [String: Any]) async throws -> FirebaseAuthResponse {
+        guard let url = URL(string: "\(APIService.firebaseIdentityBaseURL)/\(endpoint)?key=\(APIService.firebaseAPIKey)") else {
+            throw APIError.invalidURL
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch {
+            throw APIError.networkError(error)
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.serverError(statusCode: 0, message: "Invalid Firebase response.")
+        }
+
+        if !(200...299).contains(httpResponse.statusCode) {
+            let msg = parseFirebaseErrorMessage(from: data) ?? "Firebase authentication failed."
+            throw APIError.serverError(statusCode: httpResponse.statusCode, message: msg)
+        }
+
+        do {
+            return try decoder.decode(FirebaseAuthResponse.self, from: data)
+        } catch {
+            throw APIError.decodingError(error)
+        }
+    }
+
+    private func parseFirebaseErrorMessage(from data: Data) -> String? {
+        struct FirebaseErrorResponse: Codable {
+            struct InnerError: Codable {
+                let message: String?
+            }
+            let error: InnerError?
+        }
+        guard let raw = try? decoder.decode(FirebaseErrorResponse.self, from: data),
+              let code = raw.error?.message else {
+            return nil
+        }
+        switch code {
+        case "EMAIL_NOT_FOUND":
+            return "No Firebase account found with this email."
+        case "INVALID_PASSWORD", "INVALID_LOGIN_CREDENTIALS":
+            return "Invalid email or password."
+        case "USER_DISABLED":
+            return "This account has been disabled."
+        case "EMAIL_EXISTS":
+            return "An account with this email already exists in Firebase."
+        case "WEAK_PASSWORD : Password should be at least 6 characters":
+            return "Password should be at least 6 characters."
+        case "TOO_MANY_ATTEMPTS_TRY_LATER":
+            return "Too many attempts. Please try again later."
+        default:
+            return code
+        }
+    }
+
+    // MARK: - Multipart Upload Helper
+
+    private func uploadMultipart<T: Codable>(
+        path: String,
+        fieldName: String,
+        fileData: Data,
+        filename: String,
+        mimeType: String,
+        fields: [String: String]
+    ) async throws -> APIResponse<T> {
+        guard let url = URL(string: "\(baseURL)\(path)") else {
+            throw APIError.invalidURL
+        }
+
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        if let token = authToken, !token.isEmpty {
+            urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        var bodyData = Data()
+        for (key, value) in fields {
+            bodyData.append(Data("--\(boundary)\r\n".utf8))
+            bodyData.append(Data("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n".utf8))
+            bodyData.append(Data("\(value)\r\n".utf8))
+        }
+
+        bodyData.append(Data("--\(boundary)\r\n".utf8))
+        bodyData.append(Data("Content-Disposition: form-data; name=\"\(fieldName)\"; filename=\"\(filename)\"\r\n".utf8))
+        bodyData.append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        bodyData.append(fileData)
+        bodyData.append(Data("\r\n".utf8))
+        bodyData.append(Data("--\(boundary)--\r\n".utf8))
+
+        urlRequest.httpBody = bodyData
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch {
+            throw APIError.networkError(error)
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.serverError(statusCode: 0, message: "Invalid server response.")
+        }
+
+        if httpResponse.statusCode == 401 {
+            throw APIError.unauthorized
+        }
+
+        do {
+            let decoded = try decoder.decode(APIResponse<T>.self, from: data)
+            if (200...299).contains(httpResponse.statusCode) && decoded.success {
+                return decoded
+            }
+            throw APIError.serverError(
+                statusCode: httpResponse.statusCode,
+                message: decoded.message ?? "Upload failed with status \(httpResponse.statusCode)."
+            )
+        } catch let apiError as APIError {
+            throw apiError
+        } catch {
+            if !(200...299).contains(httpResponse.statusCode) {
+                let fallback = String(data: data, encoding: .utf8) ?? "HTTP \(httpResponse.statusCode)"
+                throw APIError.serverError(statusCode: httpResponse.statusCode, message: fallback)
+            }
+            throw APIError.decodingError(error)
+        }
+    }
+
     // MARK: - Dashboard
 
     public func getDashboard() async throws -> APIResponse<DashboardData> {
@@ -268,6 +553,74 @@ public final class APIService: @unchecked Sendable {
 
     public func createDocument(_ payload: CreateDocumentRequest) async throws -> APIResponse<DocumentItem> {
         try await request(path: "/documents", method: "POST", body: payload)
+    }
+
+    public func uploadDocument(
+        fileData: Data,
+        filename: String,
+        mimeType: String,
+        title: String? = nil,
+        category: String = "Contracts",
+        contentSnippet: String? = nil,
+        folderType: String = "MY_VAULT"
+    ) async throws -> APIResponse<DocumentItem> {
+        var fields: [String: String] = [
+            "category": category,
+            "folderType": folderType
+        ]
+        if let title, !title.trimmingCharacters(in: .whitespaces).isEmpty {
+            fields["title"] = title.trimmingCharacters(in: .whitespaces)
+        }
+        if let contentSnippet, !contentSnippet.isEmpty {
+            fields["contentSnippet"] = contentSnippet
+        }
+        return try await uploadMultipart(
+            path: "/documents/upload",
+            fieldName: "file",
+            fileData: fileData,
+            filename: filename,
+            mimeType: mimeType,
+            fields: fields
+        )
+    }
+
+    // MARK: - eSewa Payments
+
+    public func initiateEsewaPayment(amount: Double, appointmentId: String? = nil) async throws -> APIResponse<EsewaInitiateData> {
+        try await request(
+            path: "/payments/esewa/initiate",
+            method: "POST",
+            body: EsewaInitiateRequest(amount: amount, appointmentId: appointmentId),
+            requiresAuth: true
+        )
+    }
+
+    public func esewaPayPageURL(transactionUuid: String) -> URL? {
+        let encoded = transactionUuid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? transactionUuid
+        return URL(string: "\(baseURL)/payments/esewa/pay/\(encoded)")
+    }
+
+    public func verifyEsewaPayment(
+        transactionUuid: String,
+        totalAmount: String? = nil,
+        appointmentId: String? = nil
+    ) async throws -> APIResponse<EsewaVerifyData> {
+        try await request(
+            path: "/payments/esewa/verify",
+            method: "POST",
+            body: EsewaVerifyRequest(transactionUuid: transactionUuid, totalAmount: totalAmount, appointmentId: appointmentId),
+            requiresAuth: true
+        )
+    }
+
+    public func checkEsewaStatus(transactionUuid: String, amount: String? = nil) async throws -> APIResponse<EsewaVerifyData> {
+        let encoded = transactionUuid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? transactionUuid
+        let query = amount.map { "?amount=\($0)" } ?? ""
+        return try await request(
+            path: "/payments/esewa/status/\(encoded)\(query)",
+            method: "GET",
+            requiresAuth: true
+        )
     }
 
     // MARK: - Legal AI

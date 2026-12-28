@@ -279,6 +279,7 @@ public struct UpdateProfileRequest: Codable {
     public var firstName: String?
     public var lastName: String?
     public var phone: String?
+    public var profilePicture: String?
     public var specialization: String?
     public var officeLocation: String?
     public var hourlyRate: Double?
@@ -289,6 +290,7 @@ public struct UpdateProfileRequest: Codable {
         firstName: String? = nil,
         lastName: String? = nil,
         phone: String? = nil,
+        profilePicture: String? = nil,
         specialization: String? = nil,
         officeLocation: String? = nil,
         hourlyRate: Double? = nil,
@@ -298,12 +300,169 @@ public struct UpdateProfileRequest: Codable {
         self.firstName = firstName
         self.lastName = lastName
         self.phone = phone
+        self.profilePicture = profilePicture
         self.specialization = specialization
         self.officeLocation = officeLocation
         self.hourlyRate = hourlyRate
         self.experience = experience
         self.bio = bio
     }
+}
+
+public struct AvatarUploadData: Codable {
+    public let profilePicture: String
+    public let user: User
+}
+
+// MARK: - Firebase & Google Auth DTOs
+
+public struct GoogleLawyerRegistration: Codable, Hashable {
+    public let barLicenseNumber: String
+    public let specialization: String
+    public let experience: Int?
+    public let hourlyRate: Double?
+    public let officeLocation: String?
+    public let bio: String?
+
+    public init(
+        barLicenseNumber: String,
+        specialization: String = "Corporate & Civil Law",
+        experience: Int? = 1,
+        hourlyRate: Double? = 2500,
+        officeLocation: String? = "Kathmandu, Nepal",
+        bio: String? = nil
+    ) {
+        self.barLicenseNumber = barLicenseNumber
+        self.specialization = specialization
+        self.experience = experience
+        self.hourlyRate = hourlyRate
+        self.officeLocation = officeLocation
+        self.bio = bio
+    }
+}
+
+public struct GoogleAuthRequest: Codable {
+    public let idToken: String?
+    public let credential: String?
+    public let email: String?
+    public let name: String?
+    public let role: String?
+    public let picture: String?
+    public let googleId: String?
+    public let barLicenseNumber: String?
+    public let specialization: String?
+    public let experience: Int?
+    public let hourlyRate: Double?
+    public let officeLocation: String?
+    public let bio: String?
+    public let profilePicture: String?
+
+    public init(
+        idToken: String? = nil,
+        credential: String? = nil,
+        email: String? = nil,
+        name: String? = nil,
+        role: String? = nil,
+        picture: String? = nil,
+        googleId: String? = nil,
+        barLicenseNumber: String? = nil,
+        specialization: String? = nil,
+        experience: Int? = nil,
+        hourlyRate: Double? = nil,
+        officeLocation: String? = nil,
+        bio: String? = nil,
+        profilePicture: String? = nil
+    ) {
+        self.idToken = idToken
+        self.credential = credential
+        self.email = email
+        self.name = name
+        self.role = role
+        self.picture = picture
+        self.googleId = googleId
+        self.barLicenseNumber = barLicenseNumber
+        self.specialization = specialization
+        self.experience = experience
+        self.hourlyRate = hourlyRate
+        self.officeLocation = officeLocation
+        self.bio = bio
+        self.profilePicture = profilePicture
+    }
+}
+
+public struct GoogleOAuthInitiateData: Codable {
+    public let authUrl: String
+    public let state: String
+    public let callbackUrl: String
+}
+
+public struct GoogleOAuthPollData: Codable {
+    public let token: String?
+    public let user: User?
+    public let idToken: String?
+}
+
+public struct GoogleOAuthPollResponse: Codable {
+    public let success: Bool
+    public let status: String
+    public let data: GoogleOAuthPollData?
+    public let error: String?
+    public let message: String?
+}
+
+public struct FirebaseAuthResponse: Codable {
+    public let idToken: String
+    public let email: String?
+    public let refreshToken: String?
+    public let expiresIn: String?
+    public let localId: String
+    public let displayName: String?
+    public let registered: Bool?
+}
+
+// MARK: - eSewa Payment DTOs
+
+public struct EsewaInitiateRequest: Codable {
+    public let amount: Double
+    public let appointmentId: String?
+
+    public init(amount: Double, appointmentId: String? = nil) {
+        self.amount = amount
+        self.appointmentId = appointmentId
+    }
+}
+
+public struct EsewaInitiateData: Codable, Hashable {
+    public let amount: String
+    public let tax_amount: String?
+    public let total_amount: String
+    public let transaction_uuid: String
+    public let product_code: String
+    public let product_service_charge: String?
+    public let product_delivery_charge: String?
+    public let success_url: String
+    public let failure_url: String
+    public let signed_field_names: String
+    public let signature: String
+    public let paymentUrl: String
+}
+
+public struct EsewaVerifyRequest: Codable {
+    public let transactionUuid: String
+    public let totalAmount: String?
+    public let appointmentId: String?
+
+    public init(transactionUuid: String, totalAmount: String? = nil, appointmentId: String? = nil) {
+        self.transactionUuid = transactionUuid
+        self.totalAmount = totalAmount
+        self.appointmentId = appointmentId
+    }
+}
+
+public struct EsewaVerifyData: Codable, Hashable {
+    public let transactionUuid: String
+    public let status: String
+    public let verifiedAt: String?
 }
 
 // MARK: - Lawyers
