@@ -399,7 +399,7 @@ public struct DashboardView: View {
             .background(colors.background.ignoresSafeArea())
             .navigationBarHidden(true)
             .refreshable {
-                await loadDashboard()
+                await Task { await loadDashboard() }.value
             }
             .task {
                 await loadDashboard()
@@ -421,6 +421,8 @@ public struct DashboardView: View {
         do {
             let response = try await APIService.shared.getDashboard()
             dashboard = response.data
+        } catch is CancellationError {
+            // Ignore SwiftUI refresh/task cancellation
         } catch {
             errorMessage = error.localizedDescription
         }

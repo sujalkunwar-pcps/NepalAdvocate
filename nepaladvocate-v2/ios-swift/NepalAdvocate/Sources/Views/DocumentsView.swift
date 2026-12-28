@@ -105,7 +105,7 @@ public struct DocumentsView: View {
                     .padding(AppTheme.spacingMD)
                 }
                 .refreshable {
-                    await fetchDocuments()
+                    await Task { await fetchDocuments() }.value
                 }
             }
             .background(colors.background.ignoresSafeArea())
@@ -173,6 +173,8 @@ public struct DocumentsView: View {
                 let response = try await APIService.shared.getMyDocuments(folder: folder)
                 documents = response.data ?? []
             }
+        } catch is CancellationError {
+            // Ignore SwiftUI refresh/task cancellation
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -167,7 +167,7 @@ public struct LawyerMessagesView: View {
             .background(colors.background.ignoresSafeArea())
             .navigationTitle("Client Messages")
             .refreshable {
-                await loadData()
+                await Task { await loadData() }.value
             }
             .task {
                 await loadData()
@@ -263,6 +263,8 @@ public struct LawyerMessagesView: View {
             let (apts, convs) = try await (aptResp, convResp)
             self.appointments = apts.data ?? []
             self.conversations = convs.data ?? []
+        } catch is CancellationError {
+            // Ignore SwiftUI refresh/task cancellation
         } catch let error as APIError {
             self.errorMessage = error.errorDescription
         } catch {

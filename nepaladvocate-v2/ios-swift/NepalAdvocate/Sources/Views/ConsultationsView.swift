@@ -124,7 +124,7 @@ public struct ConsultationsView: View {
                     .padding(AppTheme.spacingMD)
                 }
                 .refreshable {
-                    await fetchAppointments()
+                    await Task { await fetchAppointments() }.value
                 }
             }
             .background(colors.background.ignoresSafeArea())
@@ -145,6 +145,8 @@ public struct ConsultationsView: View {
         do {
             let response = try await APIService.shared.getMyAppointments()
             appointments = response.data ?? []
+        } catch is CancellationError {
+            // Ignore SwiftUI refresh/task cancellation
         } catch {
             errorMessage = error.localizedDescription
         }

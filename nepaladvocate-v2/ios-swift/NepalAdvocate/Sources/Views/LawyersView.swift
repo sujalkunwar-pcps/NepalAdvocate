@@ -189,7 +189,7 @@ public struct LawyersView: View {
                     .padding(AppTheme.spacingMD)
                 }
                 .refreshable {
-                    await fetchLawyers()
+                    await Task { await fetchLawyers() }.value
                 }
             }
             .background(colors.background.ignoresSafeArea())
@@ -234,6 +234,8 @@ public struct LawyersView: View {
                 verifiedOnly: verifiedOnly
             )
             lawyers = response.data ?? []
+        } catch is CancellationError {
+            // Ignore SwiftUI refresh/task cancellation
         } catch {
             errorMessage = error.localizedDescription
         }

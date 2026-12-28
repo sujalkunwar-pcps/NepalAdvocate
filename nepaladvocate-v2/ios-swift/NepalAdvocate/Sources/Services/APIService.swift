@@ -89,9 +89,17 @@ public final class APIService: @unchecked Sendable {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: urlRequest)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch let urlError as URLError where urlError.code == .networkConnectionLost {
             do {
                 (data, response) = try await session.data(for: urlRequest)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let retryUrlError as URLError where retryUrlError.code == .cancelled {
+                throw CancellationError()
             } catch {
                 throw APIError.networkError(error)
             }
