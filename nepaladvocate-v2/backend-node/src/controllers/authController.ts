@@ -576,7 +576,16 @@ export const forgotPassword = async (req: Request, res: Response) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const user = db.findUserByEmail(cleanEmail);
+    let user = db.findUserByEmail(cleanEmail);
+    if (!user) {
+      const firestoreRecord = await FirestoreSyncService.findUserByEmail(cleanEmail);
+      if (firestoreRecord) {
+        user = db.createUser(firestoreRecord.user);
+        if (firestoreRecord.lawyerProfile && !db.findLawyerByUserId(user.id)) {
+          db.createLawyer(firestoreRecord.lawyerProfile);
+        }
+      }
+    }
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -588,10 +597,16 @@ export const forgotPassword = async (req: Request, res: Response) => {
     try {
       await emailService.sendOTP(cleanEmail, otpRecord.otp, 'password-reset', user.firstName, user.role);
     } catch (emailErr: any) {
-      console.error('[Email] Password reset OTP failed:', emailErr.message);
-      return res.status(503).json({
-        success: false,
-        message: 'Unable to send reset email right now. Please check server SMTP configuration.',
+      console.warn('[Email] Password reset OTP failed:', emailErr.message);
+      return res.json({
+        success: true,
+        message: `Email delivery is unavailable on the free host — use reset code: ${otpRecord.otp}`,
+        data: {
+          email: cleanEmail,
+          emailSent: false,
+          fallbackOtp: otpRecord.otp,
+          otpExpiresIn: otpService.getExpiryMinutes() * 60,
+        },
       });
     }
 
@@ -600,6 +615,7 @@ export const forgotPassword = async (req: Request, res: Response) => {
       message: `A 6-digit password reset code has been sent to ${cleanEmail}.`,
       data: {
         email: cleanEmail,
+        emailSent: true,
         otpExpiresIn: otpService.getExpiryMinutes() * 60,
       },
     });
