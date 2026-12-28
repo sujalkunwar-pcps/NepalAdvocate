@@ -1,0 +1,534 @@
+import Foundation
+
+// MARK: - Generic API Wrapper
+
+public struct APIResponse<T: Codable>: Codable {
+    public let success: Bool
+    public let message: String?
+    public let data: T?
+    public let count: Int?
+
+    public init(success: Bool, message: String? = nil, data: T? = nil, count: Int? = nil) {
+        self.success = success
+        self.message = message
+        self.data = data
+        self.count = count
+    }
+}
+
+public struct EmptyData: Codable {}
+
+// MARK: - User & Lawyer Profile
+
+public struct LawyerProfileInfo: Codable, Identifiable, Hashable {
+    public let id: String
+    public let userId: String?
+    public let name: String?
+    public let specialization: String
+    public let specializations: [String]
+    public let barNumber: String?
+    public let barLicenseNumber: String?
+    public let rating: Double
+    public let experience: Int
+    public let hourlyRate: Double
+    public let officeLocation: String
+    public let isVerified: Bool
+    public let image: String?
+    public let bio: String?
+    public let email: String?
+    public let phone: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, userId, name, specialization, barNumber, barLicenseNumber
+        case rating, experience, hourlyRate, officeLocation, isVerified
+        case image, bio, email, phone
+    }
+
+    public init(
+        id: String,
+        userId: String? = nil,
+        name: String? = nil,
+        specialization: String,
+        specializations: [String]? = nil,
+        barNumber: String? = nil,
+        barLicenseNumber: String? = nil,
+        rating: Double = 5.0,
+        experience: Int = 1,
+        hourlyRate: Double = 2500,
+        officeLocation: String = "Kathmandu, Nepal",
+        isVerified: Bool = false,
+        image: String? = nil,
+        bio: String? = nil,
+        email: String? = nil,
+        phone: String? = nil
+    ) {
+        self.id = id
+        self.userId = userId
+        self.name = name
+        self.specialization = specialization
+        self.specializations = specializations ?? [specialization]
+        self.barNumber = barNumber
+        self.barLicenseNumber = barLicenseNumber
+        self.rating = rating
+        self.experience = experience
+        self.hourlyRate = hourlyRate
+        self.officeLocation = officeLocation
+        self.isVerified = isVerified
+        self.image = image
+        self.bio = bio
+        self.email = email
+        self.phone = phone
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        userId = try container.decodeIfPresent(String.self, forKey: .userId)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        barNumber = try container.decodeIfPresent(String.self, forKey: .barNumber)
+        barLicenseNumber = try container.decodeIfPresent(String.self, forKey: .barLicenseNumber)
+        rating = try container.decodeIfPresent(Double.self, forKey: .rating) ?? 5.0
+        experience = try container.decodeIfPresent(Int.self, forKey: .experience) ?? 1
+        hourlyRate = try container.decodeIfPresent(Double.self, forKey: .hourlyRate) ?? 2500
+        officeLocation = try container.decodeIfPresent(String.self, forKey: .officeLocation) ?? "Kathmandu, Nepal"
+        isVerified = try container.decodeIfPresent(Bool.self, forKey: .isVerified) ?? false
+        image = try container.decodeIfPresent(String.self, forKey: .image)
+        bio = try container.decodeIfPresent(String.self, forKey: .bio)
+        email = try container.decodeIfPresent(String.self, forKey: .email)
+        phone = try container.decodeIfPresent(String.self, forKey: .phone)
+
+        if let single = try? container.decode(String.self, forKey: .specialization) {
+            specialization = single
+            specializations = single.isEmpty ? [] : [single]
+        } else if let list = try? container.decode([String].self, forKey: .specialization) {
+            specializations = list
+            specialization = list.joined(separator: ", ")
+        } else {
+            specialization = "Corporate & Civil Law"
+            specializations = ["Corporate & Civil Law"]
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(userId, forKey: .userId)
+        try container.encodeIfPresent(name, forKey: .name)
+        try container.encode(specialization, forKey: .specialization)
+        try container.encodeIfPresent(barNumber, forKey: .barNumber)
+        try container.encodeIfPresent(barLicenseNumber, forKey: .barLicenseNumber)
+        try container.encode(rating, forKey: .rating)
+        try container.encode(experience, forKey: .experience)
+        try container.encode(hourlyRate, forKey: .hourlyRate)
+        try container.encode(officeLocation, forKey: .officeLocation)
+        try container.encode(isVerified, forKey: .isVerified)
+        try container.encodeIfPresent(image, forKey: .image)
+        try container.encodeIfPresent(bio, forKey: .bio)
+        try container.encodeIfPresent(email, forKey: .email)
+        try container.encodeIfPresent(phone, forKey: .phone)
+    }
+}
+
+public struct User: Codable, Identifiable, Hashable {
+    public let id: String
+    public let email: String
+    public let firstName: String
+    public let lastName: String
+    public let role: String
+    public let phone: String?
+    public let profilePicture: String?
+    public let isActive: Bool?
+    public let isEmailVerified: Bool?
+    public let createdAt: String?
+    public let lawyerProfile: LawyerProfileInfo?
+
+    public var fullName: String {
+        let joined = "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces)
+        return joined.isEmpty ? email : joined
+    }
+
+    public var initials: String {
+        let f = firstName.first.map(String.init) ?? ""
+        let l = lastName.first.map(String.init) ?? ""
+        let combined = (f + l).uppercased()
+        return combined.isEmpty ? "NA" : combined
+    }
+
+    public var isLawyer: Bool {
+        role.uppercased() == "LAWYER"
+    }
+
+    public var isAdmin: Bool {
+        role.uppercased() == "ADMIN"
+    }
+}
+
+// MARK: - Auth DTOs
+
+public struct AuthData: Codable {
+    public let token: String?
+    public let user: User?
+    public let requiresVerification: Bool?
+    public let email: String?
+    public let emailSent: Bool?
+    public let otpExpiresIn: Int?
+}
+
+public struct LoginRequest: Codable {
+    public let email: String
+    public let password: String
+
+    public init(email: String, password: String) {
+        self.email = email
+        self.password = password
+    }
+}
+
+public struct RegisterRequest: Codable {
+    public let email: String
+    public let password: String
+    public let firstName: String
+    public let lastName: String
+    public let role: String
+    public let phone: String?
+    public let acceptedTerms: Bool
+    public let acceptedPrivacy: Bool
+    public let barLicenseNumber: String?
+    public let specialization: String?
+    public let experience: Int?
+    public let hourlyRate: Double?
+    public let officeLocation: String?
+    public let bio: String?
+
+    public init(
+        email: String,
+        password: String,
+        firstName: String,
+        lastName: String,
+        role: String = "CLIENT",
+        phone: String? = nil,
+        acceptedTerms: Bool = true,
+        acceptedPrivacy: Bool = true,
+        barLicenseNumber: String? = nil,
+        specialization: String? = nil,
+        experience: Int? = nil,
+        hourlyRate: Double? = nil,
+        officeLocation: String? = nil,
+        bio: String? = nil
+    ) {
+        self.email = email
+        self.password = password
+        self.firstName = firstName
+        self.lastName = lastName
+        self.role = role
+        self.phone = phone
+        self.acceptedTerms = acceptedTerms
+        self.acceptedPrivacy = acceptedPrivacy
+        self.barLicenseNumber = barLicenseNumber
+        self.specialization = specialization
+        self.experience = experience
+        self.hourlyRate = hourlyRate
+        self.officeLocation = officeLocation
+        self.bio = bio
+    }
+}
+
+public struct VerifyOTPRequest: Codable {
+    public let email: String
+    public let otp: String
+    public let purpose: String
+
+    public init(email: String, otp: String, purpose: String = "registration") {
+        self.email = email
+        self.otp = otp
+        self.purpose = purpose
+    }
+}
+
+public struct ResendOTPRequest: Codable {
+    public let email: String
+    public let purpose: String
+
+    public init(email: String, purpose: String = "registration") {
+        self.email = email
+        self.purpose = purpose
+    }
+}
+
+public struct ForgotPasswordRequest: Codable {
+    public let email: String
+
+    public init(email: String) {
+        self.email = email
+    }
+}
+
+public struct ResetPasswordRequest: Codable {
+    public let email: String
+    public let otp: String
+    public let newPassword: String
+
+    public init(email: String, otp: String, newPassword: String) {
+        self.email = email
+        self.otp = otp
+        self.newPassword = newPassword
+    }
+}
+
+public struct UpdateProfileRequest: Codable {
+    public var firstName: String?
+    public var lastName: String?
+    public var phone: String?
+    public var specialization: String?
+    public var officeLocation: String?
+    public var hourlyRate: Double?
+    public var experience: Int?
+    public var bio: String?
+
+    public init(
+        firstName: String? = nil,
+        lastName: String? = nil,
+        phone: String? = nil,
+        specialization: String? = nil,
+        officeLocation: String? = nil,
+        hourlyRate: Double? = nil,
+        experience: Int? = nil,
+        bio: String? = nil
+    ) {
+        self.firstName = firstName
+        self.lastName = lastName
+        self.phone = phone
+        self.specialization = specialization
+        self.officeLocation = officeLocation
+        self.hourlyRate = hourlyRate
+        self.experience = experience
+        self.bio = bio
+    }
+}
+
+// MARK: - Lawyers
+
+public struct LawyerItem: Codable, Identifiable, Hashable {
+    public let id: String
+    public let userId: String?
+    public let name: String
+    public let specialization: String
+    public let barNumber: String
+    public let barLicenseNumber: String?
+    public let rating: Double
+    public let experience: Int
+    public let hourlyRate: Double
+    public let officeLocation: String
+    public let isVerified: Bool
+    public let image: String
+    public let bio: String?
+    public let phone: String?
+    public let email: String?
+}
+
+// MARK: - Appointments
+
+public struct AppointmentItem: Codable, Identifiable, Hashable {
+    public let id: String
+    public let clientId: String
+    public let clientName: String
+    public let clientEmail: String?
+    public let lawyerId: String
+    public let lawyerName: String
+    public let lawyerEmail: String?
+    public let specialization: String
+    public let date: String
+    public let timeSlot: String
+    public let uptoDate: String?
+    public let uptoDays: Int?
+    public let targetDeadline: String?
+    public let status: String
+    public let fee: Double
+    public let notes: String?
+    public let paymentMethod: String
+    public let paymentStatus: String
+    public let transactionUuid: String?
+    public let zoomMeetingUrl: String?
+    public let zoomMeetingId: String?
+    public let zoomPasscode: String?
+    public let scheduledDateTime: String?
+    public let completedAt: String?
+    public let completionNotes: String?
+    public let createdAt: String?
+}
+
+public struct BookAppointmentRequest: Codable {
+    public let lawyerId: String
+    public let date: String?
+    public let timeSlot: String?
+    public let uptoDate: String?
+    public let uptoDays: Int?
+    public let notes: String?
+    public let paymentMethod: String
+
+    public init(
+        lawyerId: String,
+        date: String? = nil,
+        timeSlot: String? = nil,
+        uptoDate: String? = nil,
+        uptoDays: Int? = 3,
+        notes: String? = nil,
+        paymentMethod: String = "ESEWA"
+    ) {
+        self.lawyerId = lawyerId
+        self.date = date
+        self.timeSlot = timeSlot
+        self.uptoDate = uptoDate
+        self.uptoDays = uptoDays
+        self.notes = notes
+        self.paymentMethod = paymentMethod
+    }
+}
+
+public struct UpdateAppointmentStatusRequest: Codable {
+    public let status: String?
+    public let date: String?
+    public let timeSlot: String?
+    public let notes: String?
+
+    public init(
+        status: String? = nil,
+        date: String? = nil,
+        timeSlot: String? = nil,
+        notes: String? = nil
+    ) {
+        self.status = status
+        self.date = date
+        self.timeSlot = timeSlot
+        self.notes = notes
+    }
+}
+
+// MARK: - Documents
+
+public struct DocumentItem: Codable, Identifiable, Hashable {
+    public let id: String
+    public let userId: String
+    public let title: String
+    public let titleNepali: String?
+    public let category: String
+    public let fileSize: String
+    public let status: String
+    public let updatedAt: String
+    public let contentSnippet: String?
+    public let downloadUrl: String?
+    public let folderType: String?
+    public let sharedWith: [String]?
+    public let isTemplate: Bool?
+    public let mimeType: String?
+    public let fileName: String?
+    public let textContent: String?
+}
+
+public struct CreateDocumentRequest: Codable {
+    public let title: String
+    public let titleNepali: String?
+    public let category: String
+    public let contentSnippet: String?
+    public let folderType: String?
+    public let textContent: String?
+
+    public init(
+        title: String,
+        titleNepali: String? = nil,
+        category: String = "Contracts",
+        contentSnippet: String? = nil,
+        folderType: String? = "MY_VAULT",
+        textContent: String? = nil
+    ) {
+        self.title = title
+        self.titleNepali = titleNepali
+        self.category = category
+        self.contentSnippet = contentSnippet
+        self.folderType = folderType
+        self.textContent = textContent
+    }
+}
+
+// MARK: - AI Legal Assistant
+
+public struct AiQueryRequest: Codable {
+    public let question: String
+    public let language: String
+    public let conversationId: String?
+
+    public init(question: String, language: String = "auto", conversationId: String? = nil) {
+        self.question = question
+        self.language = language
+        self.conversationId = conversationId
+    }
+}
+
+public struct AiQueryResponse: Codable, Hashable {
+    public let id: String?
+    public let answer: String
+    public let citations: [String]
+    public let confidenceScore: Double
+    public let category: String
+    public let modelUsed: String
+    public let disclaimer: String
+    public let languageMode: String?
+    public let legalDomains: [String]?
+    public let isMultiDomain: Bool?
+    public let retrievalQuality: String?
+    public let verificationPassed: Bool?
+    public let missingFacts: [String]?
+    public let conversationId: String?
+}
+
+public struct ChatMessageItem: Identifiable, Hashable {
+    public let id: String
+    public let isUser: Bool
+    public let text: String
+    public let citations: [String]
+    public let category: String?
+    public let legalDomains: [String]
+    public let disclaimer: String?
+    public let timestamp: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        isUser: Bool,
+        text: String,
+        citations: [String] = [],
+        category: String? = nil,
+        legalDomains: [String] = [],
+        disclaimer: String? = nil,
+        timestamp: Date = Date()
+    ) {
+        self.id = id
+        self.isUser = isUser
+        self.text = text
+        self.citations = citations
+        self.category = category
+        self.legalDomains = legalDomains
+        self.disclaimer = disclaimer
+        self.timestamp = timestamp
+    }
+}
+
+// MARK: - Dashboard
+
+public struct DashboardStats: Codable, Hashable {
+    public let totalAppointments: Int
+    public let activeCases: Int
+    public let savedDocuments: Int
+    public let consultationHours: Int
+    public let pendingRequests: Int?
+    public let totalEarnings: Double?
+    public let rating: Double?
+}
+
+public struct DashboardData: Codable {
+    public let user: User
+    public let lawyerDetails: LawyerProfileInfo?
+    public let stats: DashboardStats
+    public let upcomingAppointments: [AppointmentItem]
+    public let recentDocuments: [DocumentItem]
+    public let recommendedLawyers: [LawyerItem]?
+}

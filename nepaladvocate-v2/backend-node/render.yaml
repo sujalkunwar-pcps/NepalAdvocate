@@ -1,0 +1,82 @@
+services:
+  - type: web
+    name: nepaladvocate-backend
+    env: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Note: PORT is automatically injected by Render at runtime.
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: UPLOAD_DIR
+        value: ./uploads
+
+      # Authentication & Security
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+
+      # AI Engine & Ollama (point to your Colab Cloudflared tunnel or external AI host)
+      - key: SUJAL_AI_ENGINE_URL
+        sync: false
+      - key: OLLAMA_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OLLAMA_MODEL_NAME
+        value: sujal:latest
+      - key: OLLAMA_COMPLEX_MODEL_NAME
+        value: gemma3:4b
+
+      # Email (SMTP for OTP & notifications)
+      - key: EMAIL_HOST
+        value: smtp.gmail.com
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_SECURE
+        value: "false"
+      - key: EMAIL_USER
+        sync: false
+      - key: EMAIL_PASS
+        sync: false
+      - key: EMAIL_FROM
+        value: noreply@nepaladvocate.com
+      - key: EMAIL_FROM_NAME
+        value: NepalAdvocate
+
+      # eSewa Payment Gateway (ePay v2 - defaults to sandbox/EPAYTEST)
+      - key: ESEWA_PRODUCT_CODE
+        value: EPAYTEST
+      - key: ESEWA_SECRET_KEY
+        value: "8gBm/:&EnhH.1/q"
+      - key: ESEWA_PAYMENT_URL
+        value: https://rc-epay.esewa.com.np/api/epay/main/v2/form
+      - key: ESEWA_VERIFY_URL
+        value: https://rc-epay.esewa.com.np/api/epay/transaction/status/
+
+      # Firebase Configuration
+      - key: FIREBASE_PROJECT_ID
+        value: lawyer-cfee5
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        value: lawyer-cfee5.firebaseapp.com
+      - key: FIREBASE_DATABASE_URL
+        value: https://lawyer-cfee5-default-rtdb.asia-southeast1.firebasedatabase.app
+      - key: FIREBASE_STORAGE_BUCKET
+        value: lawyer-cfee5.firebasestorage.app
+      - key: FIREBASE_MESSAGING_SENDER_ID
+        value: "46441516715"
+      - key: FIREBASE_APP_ID
+        sync: false
