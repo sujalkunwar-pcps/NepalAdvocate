@@ -740,3 +740,166 @@ public struct VerificationStatusData: Codable {
     public let lawyerProfile: LawyerProfileInfo?
     public let emailVerified: Bool?
 }
+
+// MARK: - Admin
+
+public struct AdminStats: Codable, Hashable {
+    public let totalUsers: Int
+    public let totalLawyers: Int
+    public let verifiedLawyers: Int
+    public let totalAppointments: Int
+    public let completedAppointments: Int
+    public let confirmedAppointments: Int
+    public let pendingAppointments: Int
+    public let totalRevenue: Double
+    public let totalDocuments: Int
+    public let totalTemplates: Int
+}
+
+public struct UpdateAdminUserRoleRequest: Codable {
+    public let role: String
+
+    public init(role: String) {
+        self.role = role
+    }
+}
+
+public struct ToggleAdminUserStatusRequest: Codable {
+    public let isActive: Bool?
+
+    public init(isActive: Bool? = nil) {
+        self.isActive = isActive
+    }
+}
+
+public struct ToggleLawyerVerificationRequest: Codable {
+    public let isVerified: Bool?
+
+    public init(isVerified: Bool? = nil) {
+        self.isVerified = isVerified
+    }
+}
+
+public struct CreateAdminTemplateRequest: Codable {
+    public let title: String
+    public let titleNepali: String?
+    public let category: String?
+    public let contentSnippet: String?
+    public let fileSize: String?
+    public let downloadUrl: String?
+
+    public init(
+        title: String,
+        titleNepali: String? = nil,
+        category: String? = "Contracts",
+        contentSnippet: String? = nil,
+        fileSize: String? = nil,
+        downloadUrl: String? = nil
+    ) {
+        self.title = title
+        self.titleNepali = titleNepali
+        self.category = category
+        self.contentSnippet = contentSnippet
+        self.fileSize = fileSize
+        self.downloadUrl = downloadUrl
+    }
+}
+
+public struct VerificationDocumentItem: Codable, Identifiable, Hashable {
+    public let id: String
+    public let type: String
+    public let title: String
+    public let filename: String
+    public let originalName: String
+    public let mimeType: String
+    public let size: Int
+    public let url: String
+    public let storagePath: String?
+    public let uploadedAt: String
+}
+
+public struct AdminVerificationLawyerUser: Codable, Identifiable, Hashable {
+    public let id: String
+    public let email: String
+    public let firstName: String
+    public let lastName: String
+    public let phone: String?
+    public let profilePicture: String?
+    public let isEmailVerified: Bool?
+    public let isActive: Bool?
+    public let createdAt: String?
+
+    public var fullName: String {
+        let joined = "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces)
+        return joined.isEmpty ? email : joined
+    }
+}
+
+public struct AdminVerificationRequestItem: Codable, Identifiable, Hashable {
+    public let id: String
+    public let lawyerId: String
+    public let lawyerName: String?
+    public let lawyerEmail: String?
+    public let status: String
+    public let submittedAt: String
+    public let reviewedAt: String?
+    public let reviewedBy: String?
+    public let rejectionReason: String?
+    public let notes: String?
+    public let documents: [VerificationDocumentItem]
+    public let lawyer: AdminVerificationLawyerUser?
+    public let lawyerProfile: LawyerProfileInfo?
+
+    enum CodingKeys: String, CodingKey {
+        case id, lawyerId, lawyerName, lawyerEmail, status, submittedAt
+        case reviewedAt, reviewedBy, rejectionReason, notes, documents
+        case lawyer, lawyerProfile
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        lawyerId = try container.decode(String.self, forKey: .lawyerId)
+        lawyerName = try container.decodeIfPresent(String.self, forKey: .lawyerName)
+        lawyerEmail = try container.decodeIfPresent(String.self, forKey: .lawyerEmail)
+        status = try container.decode(String.self, forKey: .status)
+        submittedAt = try container.decode(String.self, forKey: .submittedAt)
+        reviewedAt = try container.decodeIfPresent(String.self, forKey: .reviewedAt)
+        reviewedBy = try container.decodeIfPresent(String.self, forKey: .reviewedBy)
+        rejectionReason = try container.decodeIfPresent(String.self, forKey: .rejectionReason)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        documents = try container.decodeIfPresent([VerificationDocumentItem].self, forKey: .documents) ?? []
+        lawyer = try container.decodeIfPresent(AdminVerificationLawyerUser.self, forKey: .lawyer)
+        lawyerProfile = try container.decodeIfPresent(LawyerProfileInfo.self, forKey: .lawyerProfile)
+    }
+}
+
+public struct AdminVerificationRequestsData: Codable {
+    public let requests: [AdminVerificationRequestItem]
+    public let total: Int
+}
+
+public struct ApproveVerificationRequest: Codable {
+    public let hourlyRate: Double?
+
+    public init(hourlyRate: Double? = nil) {
+        self.hourlyRate = hourlyRate
+    }
+}
+
+public struct RejectVerificationRequest: Codable {
+    public let rejectionReason: String?
+
+    public init(rejectionReason: String? = nil) {
+        self.rejectionReason = rejectionReason
+    }
+}
+
+public struct AdminVerificationActionData: Codable, Hashable {
+    public let requestId: String
+    public let status: String
+    public let lawyerId: String
+    public let rejectionReason: String?
+    public let reviewedAt: Double
+    public let reviewedBy: String
+}

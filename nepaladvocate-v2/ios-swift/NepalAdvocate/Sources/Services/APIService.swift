@@ -742,6 +742,86 @@ public final class APIService: @unchecked Sendable {
             fields: [:]
         )
     }
+
+    // MARK: - Admin
+
+    public func getAdminStats() async throws -> APIResponse<AdminStats> {
+        try await request(path: "/admin/stats", method: "GET")
+    }
+
+    public func getAdminUsers() async throws -> APIResponse<[User]> {
+        try await request(path: "/admin/users", method: "GET")
+    }
+
+    public func updateAdminUserRole(id: String, role: String) async throws -> APIResponse<User> {
+        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request(
+            path: "/admin/users/\(encodedId)/role",
+            method: "PATCH",
+            body: UpdateAdminUserRoleRequest(role: role)
+        )
+    }
+
+    public func toggleAdminUserStatus(id: String, isActive: Bool? = nil) async throws -> APIResponse<User> {
+        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request(
+            path: "/admin/users/\(encodedId)/status",
+            method: "PATCH",
+            body: ToggleAdminUserStatusRequest(isActive: isActive)
+        )
+    }
+
+    public func getAdminLawyers() async throws -> APIResponse<[LawyerItem]> {
+        try await request(path: "/admin/lawyers", method: "GET")
+    }
+
+    public func toggleAdminLawyerVerification(id: String, isVerified: Bool? = nil) async throws -> APIResponse<LawyerItem> {
+        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request(
+            path: "/admin/lawyers/\(encodedId)/verify",
+            method: "PATCH",
+            body: ToggleLawyerVerificationRequest(isVerified: isVerified)
+        )
+    }
+
+    public func getAdminAppointments() async throws -> APIResponse<[AppointmentItem]> {
+        try await request(path: "/admin/appointments", method: "GET")
+    }
+
+    public func createAdminTemplate(_ payload: CreateAdminTemplateRequest) async throws -> APIResponse<DocumentItem> {
+        try await request(
+            path: "/admin/templates",
+            method: "POST",
+            body: payload
+        )
+    }
+
+    public func getAdminVerificationRequests(status: String? = nil) async throws -> APIResponse<AdminVerificationRequestsData> {
+        var query = ""
+        if let status, !status.isEmpty,
+           let encoded = status.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            query = "?status=\(encoded)"
+        }
+        return try await request(path: "/admin/verification/requests\(query)", method: "GET")
+    }
+
+    public func approveVerificationRequest(id: String, hourlyRate: Double? = nil) async throws -> APIResponse<AdminVerificationActionData> {
+        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request(
+            path: "/admin/verification/requests/\(encodedId)/approve",
+            method: "PATCH",
+            body: ApproveVerificationRequest(hourlyRate: hourlyRate)
+        )
+    }
+
+    public func rejectVerificationRequest(id: String, rejectionReason: String? = nil) async throws -> APIResponse<AdminVerificationActionData> {
+        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request(
+            path: "/admin/verification/requests/\(encodedId)/reject",
+            method: "PATCH",
+            body: RejectVerificationRequest(rejectionReason: rejectionReason)
+        )
+    }
 }
 
 private struct AnyEncodable: Encodable {
