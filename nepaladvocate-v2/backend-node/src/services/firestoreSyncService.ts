@@ -157,4 +157,45 @@ export class FirestoreSyncService {
       return null;
     }
   }
+
+  static async listAllUsers(): Promise<Array<{ user: UserRecord; lawyerProfile?: LawyerRecord | null }>> {
+    if (!API_KEY) return [];
+    const results: Array<{ user: UserRecord; lawyerProfile?: LawyerRecord | null }> = [];
+    try {
+      let pageToken: string | undefined = undefined;
+      for (let page = 0; page < 10; page++) {
+        const qs = new URLSearchParams({ pageSize: '200', key: API_KEY });
+        if (pageToken) qs.set('pageToken', pageToken);
+        const resp = await fetch(`${BASE_DOC_URL}/users?${qs.toString()}`, { method: 'GET' });
+        if (!resp.ok) break;
+        const json: any = await resp.json();
+        const docs = Array.isArray(json.documents) ? json.documents : [];
+        for (const doc of docs) {
+          const obj = docToObject(doc);
+          if (!obj || !obj.email) continue;
+          const user: UserRecord = {
+            id: obj.id || String(doc.name || '').split('/').pop() || `usr_${Date.now()}`,
+            email: String(obj.email).toLowerCase(),
+            password: obj.password || undefined,
+            firstName: obj.firstName || 'User',
+            lastName: obj.lastName || 'Member',
+            role: (obj.role as any) || 'CLIENT',
+            phone: obj.phone || undefined,
+            googleId: obj.googleId || undefined,
+            profilePicture: obj.profilePicture || undefined,
+            isActive: obj.isActive !== undefined ? Boolean(obj.isActive) : true,
+            isEmailVerified: obj.isEmailVerified !== undefined ? Boolean(obj.isEmailVerified) : true,
+            createdAt: obj.createdAt || new Date().toISOString(),
+          };
+          const lawyerProfile = (obj.lawyerProfile as LawyerRecord | undefined) || null;
+          results.push({ user, lawyerProfile });
+        }
+        if (!json.nextPageToken) break;
+        pageToken = json.nextPageToken;
+      }
+    } catch (err: any) {
+      console.warn('[FirestoreSync] listAllUsers error:', err.message);
+    }
+    return results;
+  }
 }

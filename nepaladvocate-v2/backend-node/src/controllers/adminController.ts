@@ -1,8 +1,23 @@
 import { Response } from 'express';
 import { db, UserRecord } from '../models/db';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
+import { FirestoreSyncService } from '../services/firestoreSyncService';
 
 const sanitizeUser = ({ password: _, pendingRegistration: __, ...u }: UserRecord) => u;
+
+async function syncFirestoreUsersToDb(): Promise<void> {
+  const remoteUsers = await FirestoreSyncService.listAllUsers();
+  for (const { user, lawyerProfile } of remoteUsers) {
+    const existing = db.findUserByEmail(user.email) || db.findUserById(user.id);
+    if (!existing) {
+      db.createUser(user);
+    }
+    const localUser = db.findUserByEmail(user.email) || db.findUserById(user.id);
+    if (localUser && lawyerProfile && !db.findLawyerByUserId(localUser.id)) {
+      db.createLawyer({ ...lawyerProfile, userId: localUser.id });
+    }
+  }
+}
 
 const checkAdmin = (req: AuthenticatedRequest, res: Response): boolean => {
   if (!req.user) {
@@ -20,6 +35,7 @@ const checkAdmin = (req: AuthenticatedRequest, res: Response): boolean => {
 export const getAdminStats = async (req: AuthenticatedRequest, res: Response) => {
   if (!checkAdmin(req, res)) return;
   try {
+    await syncFirestoreUsersToDb();
     const totalUsers = db.users.length;
     const totalLawyers = db.lawyers.length;
     const verifiedLawyers = db.lawyers.filter((l) => l.isVerified).length;
@@ -56,6 +72,7 @@ export const getAdminStats = async (req: AuthenticatedRequest, res: Response) =>
 export const getAllUsers = async (req: AuthenticatedRequest, res: Response) => {
   if (!checkAdmin(req, res)) return;
   try {
+    await syncFirestoreUsersToDb();
     const sanitizedUsers = db.users.map(sanitizeUser);
     return res.json({
       success: true,
@@ -87,6 +104,7 @@ export const updateUserRole = async (req: AuthenticatedRequest, res: Response) =
     if (role !== 'LAWYER') {
       db.removeLawyerByUserId(id);
     }
+    await FirestoreSyncService.upsertUser(updated, role === 'LAWYER' ? db.findLawyerByUserId(id) : null);
 
     return res.json({
       success: true,
@@ -118,6 +136,7 @@ export const toggleUserStatus = async (req: AuthenticatedRequest, res: Response)
     if (!updated) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
+    await FirestoreSyncService.upsertUser(updated, updated.role === 'LAWYER' ? db.findLawyerByUserId(id) : null);
 
     return res.json({
       success: true,
@@ -132,6 +151,7 @@ export const toggleUserStatus = async (req: AuthenticatedRequest, res: Response)
 export const getAllLawyers = async (req: AuthenticatedRequest, res: Response) => {
   if (!checkAdmin(req, res)) return;
   try {
+    await syncFirestoreUsersToDb();
     return res.json({
       success: true,
       data: db.lawyers,
@@ -154,6 +174,12 @@ export const toggleLawyerVerification = async (req: AuthenticatedRequest, res: R
 
     const newStatus = typeof isVerified === 'boolean' ? isVerified : !lawyer.isVerified;
     const updated = db.updateLawyer(id, { isVerified: newStatus });
+    if (updated?.userId) {
+      const owner = db.findUserById(updated.userId);
+      if (owner) {
+        await FirestoreSyncService.upsertUser(owner, updated);
+      }
+    }
 
     return res.json({
       success: true,
