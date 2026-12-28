@@ -533,39 +533,4 @@ private struct CreateDocumentSheet: View {
             errorMessage = error.localizedDescription
         }
     }
-
-    private func handleFileImport(_ result: Result<[URL], Error>) async {
-        switch result {
-        case .failure(let error):
-            errorMessage = error.localizedDescription
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            isUploading = true
-            errorMessage = nil
-            defer { isUploading = false }
-
-            let granted = url.startAccessingSecurityScopedResource()
-            defer {
-                if granted {
-                    url.stopAccessingSecurityScopedResource()
-                }
-            }
-
-            do {
-                let data = try Data(contentsOf: url)
-                let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                _ = try await APIService.shared.uploadDocument(
-                    fileData: data,
-                    filename: url.lastPathComponent,
-                    mimeType: mimeType,
-                    title: url.deletingPathExtension().lastPathComponent,
-                    category: "Contracts",
-                    folderType: "MY_VAULT"
-                )
-                await fetchDocuments()
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
 }
