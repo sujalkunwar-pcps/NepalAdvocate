@@ -17,7 +17,7 @@ Native SwiftUI iOS client for **NepalAdvocate** — Nepal's AI-powered legal ass
 
 `APIService` (`Sources/Services/APIService.swift`) connects to the production Render backend by default:
 
-- **Production:** `https://nepal-advocate.onrender.com/api`
+- **Production:** `https://nepaladvocate.onrender.com/api`
 - **Local Simulator:** `http://localhost:3000/api`
 
 To switch to the local Node.js backend during Simulator testing, call:

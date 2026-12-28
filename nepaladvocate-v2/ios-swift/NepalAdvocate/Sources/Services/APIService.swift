@@ -26,7 +26,7 @@ public enum APIError: LocalizedError {
 public final class APIService: @unchecked Sendable {
     public static let shared = APIService()
 
-    public static let productionURL = "https://nepal-advocate.onrender.com/api"
+    public static let productionURL = "https://nepaladvocate.onrender.com/api"
     public static let localSimulatorURL = "http://localhost:3000/api"
 
     private let baseURLKey = "nepal_advocate_api_base_url"
