@@ -111,6 +111,47 @@ public struct ProfileView: View {
                     .elevatedCard(colors: colors, padding: 16)
                 }
 
+                // Security & Biometrics
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("SECURITY & BIOMETRICS")
+                        .font(AppTypography.micro)
+                        .tracking(0.8)
+                        .foregroundColor(colors.textMuted)
+
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(colors.primarySoft)
+                                .frame(width: 38, height: 38)
+                            Image(systemName: authManager.biometricDisplayName == "Face ID" ? "faceid" : "touchid")
+                                .font(.title3.weight(.semibold))
+                                .foregroundColor(colors.primary)
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(authManager.biometricDisplayName) Unlock")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(colors.textPrimary)
+
+                            Text(
+                                authManager.canUseBiometrics
+                                    ? "Use \(authManager.biometricDisplayName) for quick sign-in"
+                                    : "Biometrics unavailable on this device"
+                            )
+                            .font(.caption)
+                            .foregroundColor(colors.textSecondary)
+                        }
+
+                        Spacer()
+
+                        Toggle("", isOn: $authManager.biometricEnabled)
+                            .labelsHidden()
+                            .tint(colors.primary)
+                            .disabled(!authManager.canUseBiometrics)
+                    }
+                }
+                .elevatedCard(colors: colors, padding: 16)
+
                 // Appearance Settings
                 VStack(alignment: .leading, spacing: 12) {
                     Text("APPEARANCE")
