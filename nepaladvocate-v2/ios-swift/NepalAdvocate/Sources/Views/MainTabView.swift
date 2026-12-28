@@ -4,6 +4,7 @@ import UIKit
 #endif
 
 public struct MainTabView: View {
+    @EnvironmentObject private var authManager: AuthManager
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: Int = 0
 
@@ -26,11 +27,19 @@ public struct MainTabView: View {
                 }
                 .tag(0)
 
-            LawyersView()
-                .tabItem {
-                    Label("Advocates", systemImage: selectedTab == 1 ? "person.2.fill" : "person.2")
-                }
-                .tag(1)
+            if authManager.currentUser?.isLawyer == true {
+                LawyerMessagesView()
+                    .tabItem {
+                        Label("Messages", systemImage: selectedTab == 1 ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
+                    }
+                    .tag(1)
+            } else {
+                LawyersView()
+                    .tabItem {
+                        Label("Advocates", systemImage: selectedTab == 1 ? "person.2.fill" : "person.2")
+                    }
+                    .tag(1)
+            }
 
             AiChatView()
                 .tabItem {

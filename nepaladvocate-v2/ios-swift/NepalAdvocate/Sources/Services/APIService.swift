@@ -671,6 +671,69 @@ public final class APIService: @unchecked Sendable {
             requiresAuth: true
         )
     }
+
+    // MARK: - Client-Lawyer Messaging
+
+    public func getConversations() async throws -> APIResponse<[ChatConversation]> {
+        try await request(path: "/chat", method: "GET")
+    }
+
+    public func createConversation(
+        lawyerId: String? = nil,
+        clientId: String? = nil,
+        appointmentId: String? = nil
+    ) async throws -> APIResponse<ChatConversation> {
+        struct CreateConversationBody: Codable {
+            let lawyerId: String?
+            let clientId: String?
+            let appointmentId: String?
+        }
+        return try await request(
+            path: "/chat",
+            method: "POST",
+            body: CreateConversationBody(lawyerId: lawyerId, clientId: clientId, appointmentId: appointmentId)
+        )
+    }
+
+    public func getChatMessages(conversationId: String) async throws -> APIResponse<[ClientChatMessage]> {
+        let encodedId = conversationId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? conversationId
+        return try await request(path: "/chat/\(encodedId)/messages", method: "GET")
+    }
+
+    public func sendChatMessage(conversationId: String, content: String) async throws -> APIResponse<ClientChatMessage> {
+        struct SendBody: Codable { let content: String }
+        let encodedId = conversationId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? conversationId
+        return try await request(
+            path: "/chat/\(encodedId)/messages",
+            method: "POST",
+            body: SendBody(content: content)
+        )
+    }
+
+    // MARK: - Advocate Verification
+
+    public func getVerificationStatus() async throws -> APIResponse<VerificationStatusData> {
+        try await request(path: "/verification/status", method: "GET")
+    }
+
+    public func submitVerificationRequest() async throws -> APIResponse<VerificationRequestInfo> {
+        try await request(path: "/verification/request", method: "POST")
+    }
+
+    public func uploadVerificationDocument(
+        fileData: Data,
+        filename: String,
+        mimeType: String
+    ) async throws -> APIResponse<EmptyData> {
+        try await uploadMultipart(
+            path: "/verification/documents",
+            fieldName: "document",
+            fileData: fileData,
+            filename: filename,
+            mimeType: mimeType,
+            fields: [:]
+        )
+    }
 }
 
 private struct AnyEncodable: Encodable {

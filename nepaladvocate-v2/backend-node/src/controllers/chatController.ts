@@ -20,28 +20,48 @@ export const getConversations = async (req: AuthenticatedRequest, res: Response)
 
 export const createConversation = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { lawyerId, appointmentId } = req.body;
+    const { lawyerId, clientId, appointmentId } = req.body;
     const user = req.user!;
 
-    if (!lawyerId) {
+    let resolvedClientId = user.id;
+    let resolvedClientName = `${user.firstName} ${user.lastName}`.trim();
+    let lawyer = lawyerId ? db.findLawyerById(lawyerId) : undefined;
+
+    if (user.role === 'LAWYER' && !lawyer) {
+      lawyer = db.findLawyerByUserId(user.id);
+      if (clientId) {
+        const clientUser = db.findUserById(clientId);
+        resolvedClientId = clientId;
+        resolvedClientName = clientUser
+          ? `${clientUser.firstName} ${clientUser.lastName}`.trim()
+          : 'Client';
+      } else if (appointmentId) {
+        const apt = db.findAppointmentById(appointmentId);
+        if (apt) {
+          resolvedClientId = apt.clientId;
+          resolvedClientName = apt.clientName;
+        }
+      }
+    }
+
+    if (!lawyer) {
       return res.status(400).json({
         success: false,
-        message: 'Lawyer is required to start a conversation.',
+        message: 'Lawyer profile is required to start a conversation.',
       });
     }
 
-    const lawyer = db.findLawyerById(lawyerId);
-    if (!lawyer) {
-      return res.status(404).json({
+    if (user.role === 'LAWYER' && resolvedClientId === user.id) {
+      return res.status(400).json({
         success: false,
-        message: 'Lawyer not found.',
+        message: 'Client ID or appointment ID is required to message a client.',
       });
     }
 
     // Reuse existing conversation if one exists for this client-lawyer pair
     const existing = db
       .findConversationsByUserId(user.id)
-      .find((c) => (c.clientId === user.id && c.lawyerId === lawyer.id) || (c.lawyerId === lawyer.id && c.clientId === user.id));
+      .find((c) => c.clientId === resolvedClientId && c.lawyerId === lawyer!.id);
 
     if (existing) {
       return res.json({
@@ -54,9 +74,9 @@ export const createConversation = async (req: AuthenticatedRequest, res: Respons
     const conversationId = `conv_${Date.now()}`;
     const conversation = {
       id: conversationId,
-      clientId: user.id,
+      clientId: resolvedClientId,
       lawyerId: lawyer.id,
-      clientName: `${user.firstName} ${user.lastName}`,
+      clientName: resolvedClientName,
       lawyerName: lawyer.name,
       appointmentId,
       lastMessage: undefined,

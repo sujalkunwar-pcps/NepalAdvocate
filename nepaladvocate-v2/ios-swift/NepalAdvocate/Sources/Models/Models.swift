@@ -676,6 +676,8 @@ public struct ChatMessageItem: Identifiable, Hashable {
     }
 }
 
+public typealias AIChatMessageItem = ChatMessageItem
+
 // MARK: - Dashboard
 
 public struct DashboardStats: Codable, Hashable {
@@ -695,4 +697,46 @@ public struct DashboardData: Codable {
     public let upcomingAppointments: [AppointmentItem]
     public let recentDocuments: [DocumentItem]
     public let recommendedLawyers: [LawyerItem]?
+}
+
+// MARK: - Client-Lawyer Messaging
+
+public struct ChatConversation: Codable, Identifiable, Hashable {
+    public let id: String
+    public let clientId: String
+    public let lawyerId: String
+    public let clientName: String
+    public let lawyerName: String
+    public let appointmentId: String?
+    public let lastMessage: String?
+    public let lastMessageAt: String?
+    public let createdAt: String?
+    public let updatedAt: String?
+}
+
+public struct ClientChatMessage: Codable, Identifiable, Hashable {
+    public let id: String
+    public let conversationId: String
+    public let senderId: String
+    public let senderName: String
+    public let senderRole: String
+    public let content: String
+    public let isRead: Bool?
+    public let createdAt: String?
+}
+
+// MARK: - Advocate Verification
+
+public struct VerificationRequestInfo: Codable, Identifiable, Hashable {
+    public let id: String
+    public let status: String
+    public let submittedAt: String?
+    public let rejectionReason: String?
+}
+
+public struct VerificationStatusData: Codable {
+    public let isVerified: Bool
+    public let verificationRequest: VerificationRequestInfo?
+    public let lawyerProfile: LawyerProfileInfo?
+    public let emailVerified: Bool?
 }
